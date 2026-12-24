@@ -37,7 +37,7 @@ That means you need to:
 
 ## Prerequisites
 
-- [Calibre](https://calibre-ebook.com/) 5.0.0 or later
+- [Calibre](https://calibre-ebook.com/) 6.0.0 or later
 - [reMarkable desktop app](https://remarkable.com/desktop) installed and logged in (required — see above)
 - Python 3 (bundled with Calibre)
 
@@ -89,6 +89,8 @@ remarkable-sync/
 ├── remarkable.py    # reMarkable file format handling
 ├── config.py        # Settings UI and preferences
 ├── images/          # Plugin icons
+├── scripts/         # Build, version bump and release notes helpers
+├── CHANGELOG.md     # Release notes, one section per version
 └── Makefile         # Development commands
 ```
 
@@ -102,6 +104,12 @@ make dev        # Install + run
 
 # Or directly with calibre-customize
 calibre-customize -b .
+
+# Build the release zip (only the files calibre loads)
+make dist
+
+# Release: set the version and cut the CHANGELOG Unreleased section
+make bump VERSION=1.1.0
 ```
 
 After installation, restart Calibre to load the plugin.
