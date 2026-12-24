@@ -8,6 +8,7 @@ Intent for every test: the approved plan for the cloud destination
 never --force or rm, one clear message per failure).
 """
 import json
+from datetime import datetime, timezone
 import os
 import sys
 
@@ -538,3 +539,88 @@ class TestMakeClient:
         assert state['program'] is None
         assert 'path in the settings' in state['problem']
         assert state['paired'] is False
+
+
+WELLS = '27bbe29f-59c7-4122-94bd-605ddde9e639'
+VERNE = '5d1f0a52-3c0e-4b0e-8d6a-1f6c4c3b7a10'
+
+
+class TestReadingPositions:
+    """Intent: Sync Reading Positions in cloud mode reads each book's current page from
+    `rmapi -json find /` (currentPage counts from 0), only in the chosen folder.
+    The fixture is the real find output with currentPage and modifiedClient set as a
+    tablet saves them (a server without a tablet leaves currentPage at 0)."""
+
+    def test_documents_of_the_folder_have_their_page_counted_from_one_and_their_date(self, cloud_module):
+        documents = cloud_module.parse_documents(fixture('find_with_positions.json'), '/Livres/Science-fiction')
+
+        assert documents == [
+            {'uuid': WELLS, 'title': NAME, 'page': 42,
+             'last_read': datetime(2026, 12, 25, 9, 30, 12, tzinfo=timezone.utc)},
+            {'uuid': VERNE, 'title': 'Verne-1 Vingt mille lieues sous les mers - Jules Verne', 'page': 120,
+             'last_read': datetime(2026, 12, 24, 20, 14, 40, tzinfo=timezone.utc)},
+        ]
+
+    def test_a_book_never_opened_is_on_page_one(self, cloud_module):
+        documents = cloud_module.parse_documents(fixture('find_with_positions.json'), '/')
+
+        assert [(d['title'], d['page']) for d in documents] == [('Livre à la racine', 1)]
+
+    def test_a_trashed_document_and_another_folders_documents_are_left_out(self, cloud_module):
+        titles = [d['title'] for d in cloud_module.parse_documents(fixture('find_with_positions.json'), '/Livres')]
+
+        assert titles == ['Dune - Frank Herbert']
+
+    def test_an_unknown_folder_is_reported(self, cloud_module):
+        with pytest.raises(cloud_module.CloudError) as error:
+            cloud_module.parse_documents(fixture('find_with_positions.json'), '/Absent')
+
+        assert error.value.kind == 'missing'
+
+    def test_an_empty_or_unreadable_date_is_no_date(self, cloud_module):
+        assert cloud_module._parse_time('') is None
+        assert cloud_module._parse_time('yesterday') is None
+
+    def test_the_client_runs_find_and_returns_the_folders_documents(self, cloud_module, tmp_path):
+        fake, client = make_client(cloud_module, tmp_path, [
+            rule(['-ni', '-json', 'find', '/'], stdout=fixture('find_with_positions.json'))])
+
+        documents = client.list_documents('/Livres/Science-fiction')
+
+        assert [d['page'] for d in documents] == [42, 120]
+        assert [c['args'] for c in fake.calls()] == [['-ni', '-json', 'find', '/']]
+
+
+class TestProgress:
+    """Intent: progress comes from the page count the plugin kept when it sent the PDF,
+    since the cloud leaves pageCount at 0 until the tablet opens the book. A book sent
+    before that falls back to the desktop app's .content, and else has a page but no
+    percentage."""
+
+    def documents(self, cloud_module):
+        return cloud_module.parse_documents(fixture('find_with_positions.json'), '/Livres/Science-fiction')
+
+    def test_progress_uses_the_kept_page_count(self, cloud_module):
+        documents = cloud_module.add_progress(self.documents(cloud_module), {WELLS: 168, VERNE: 480})
+
+        assert [(d['total_pages'], d['progress']) for d in documents] == [(168, 25.0), (480, 25.0)]
+
+    def test_a_book_sent_before_falls_back_to_the_desktop_content_file(self, cloud_module, tmp_path):
+        (tmp_path / (WELLS + '.content')).write_text(json.dumps({'pageCount': 84, 'fileType': 'pdf'}))
+
+        documents = cloud_module.add_progress(self.documents(cloud_module), {VERNE: 480}, str(tmp_path))
+
+        assert (documents[0]['total_pages'], documents[0]['progress']) == (84, 50.0)
+
+    def test_a_book_with_no_known_page_count_has_a_page_and_no_percentage(self, cloud_module, tmp_path):
+        (tmp_path / (WELLS + '.content')).write_text(json.dumps({'pageCount': 0}))
+
+        documents = cloud_module.add_progress(self.documents(cloud_module), {}, str(tmp_path))
+
+        assert [(d['page'], d['total_pages'], d['progress']) for d in documents] == [
+            (42, 0, None), (120, 0, None)]
+
+    def test_a_missing_desktop_folder_is_no_page_count(self, cloud_module, tmp_path):
+        documents = cloud_module.add_progress(self.documents(cloud_module), {}, str(tmp_path / 'none'))
+
+        assert documents[0]['progress'] is None

@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from datetime import datetime, timezone
 
 from calibre_plugins.remarkable_sync import rmapi_install
 from calibre_plugins.remarkable_sync.util import debug_log, remove_dir
@@ -224,6 +225,77 @@ def parse_folders(output):
     return sorted(folders, key=lambda f: f['path'].casefold())
 
 
+def _parse_time(text):
+    """A UTC datetime from rmapi's modifiedClient ('2026-12-24T15:58:05Z'), or None when empty."""
+    if not text:
+        return None
+    try:
+        when = datetime.fromisoformat(text.replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def parse_documents(output, folder_path):
+    """The documents directly in *folder_path* in `rmapi -json find /` output.
+
+    Each is {'uuid', 'title', 'page', 'last_read'}. rmapi's currentPage counts
+    from 0, so 'page' is currentPage + 1 as in the desktop app reader.
+    'last_read' is modifiedClient, which is the only date rmapi gives: it is the
+    upload time until the tablet saves the document again. The cloud lists no
+    page count (pageCount stays 0 until the tablet opens the book), so none is
+    returned here. A trashed document has the parent 'trash' and is never in a
+    folder. Raises CloudError 'missing' when the folder does not exist.
+    """
+    folder = normalize_folder(folder_path)
+    if folder == '/':
+        parent = ''
+    else:
+        matches = [f['uuid'] for f in parse_folders(output) if f['path'] == folder]
+        if not matches:
+            raise CloudError('missing', 'That reMarkable folder or document does not exist.')
+        parent = matches[0]
+    try:
+        entries = json.loads(output)
+        documents = []
+        for entry in entries:
+            if entry.get('type') != 'DocumentType' or entry.get('parent', '') != parent:
+                continue
+            documents.append({'uuid': entry['id'], 'title': entry['name'],
+                              'page': int(entry.get('currentPage') or 0) + 1,
+                              'last_read': _parse_time(entry.get('modifiedClient'))})
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise CloudError('failed', 'rmapi gave a document list this plugin cannot read. '
+                         'Try again, or use the desktop app destination.')
+    return documents
+
+
+def desktop_page_count(content_dir, uuid):
+    """pageCount from the desktop app's .content file for *uuid*, or 0 when unknown."""
+    try:
+        with open(os.path.join(content_dir, uuid + '.content'), 'r', encoding='utf-8') as f:
+            count = json.load(f).get('pageCount', 0)
+        return count if isinstance(count, int) and count > 0 else 0
+    except (OSError, ValueError, AttributeError, TypeError):
+        return 0
+
+
+def add_progress(documents, page_counts, content_dir=None):
+    """Add 'total_pages' and 'progress' (0-100, one decimal, None when unknown) to each document.
+
+    The page count is the one the plugin kept when it sent the PDF
+    (*page_counts*, by id); a book sent before the plugin kept them falls back to
+    the desktop app's .content file in *content_dir*, and else has no progress.
+    """
+    for doc in documents:
+        total = page_counts.get(doc['uuid'])
+        if not isinstance(total, int) or total < 1:
+            total = desktop_page_count(content_dir, doc['uuid']) if content_dir else 0
+        doc['total_pages'] = total
+        doc['progress'] = round(doc['page'] / total * 100, 1) if total else None
+    return documents
+
+
 class Rmapi:
     """One rmapi program with one connection file.
 
@@ -340,6 +412,10 @@ class Rmapi:
 
     def list_folders(self):
         return parse_folders(self._run(['find', '/'], json_output=True))
+
+    def list_documents(self, folder_path):
+        """The documents in the folder with their current page; see parse_documents."""
+        return parse_documents(self._run(['find', '/'], json_output=True), folder_path)
 
     def find_document(self, name, folder_path):
         """The document called *name* in the folder as {'uuid', 'name'}, or None."""
