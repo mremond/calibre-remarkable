@@ -178,7 +178,7 @@ def _parse_css_color(text):
         return rgb[0], rgb[1], rgb[2], alpha
     if not re.fullmatch(r'[a-z]+', text):
         return None
-    from PyQt5.QtGui import QColor
+    from qt.core import QColor
     color = QColor(text)
     if not color.isValid():
         return None
@@ -249,9 +249,8 @@ def _rasterize_svg_cover(svg_data, target_width):
     Returns PNG bytes on success, or None if the SVG cannot be parsed.
     """
     from calibre.gui2 import ensure_app
-    from PyQt5.QtSvg import QSvgRenderer
-    from PyQt5.QtGui import QImage, QPainter
-    from PyQt5.QtCore import QByteArray, QBuffer, QIODevice
+    from qt.core import (QSvgRenderer, QImage, QPainter, QByteArray, QBuffer,
+                         QIODevice)
 
     ensure_app()
 
@@ -267,7 +266,7 @@ def _rasterize_svg_cover(svg_data, target_width):
     width = max(1, int(target_width))
     height = max(1, int(width * aspect))
 
-    image = QImage(width, height, QImage.Format_ARGB32)
+    image = QImage(width, height, QImage.Format.Format_ARGB32)
     image.fill(0xFFFFFFFF)
     painter = QPainter(image)
     try:
@@ -276,7 +275,7 @@ def _rasterize_svg_cover(svg_data, target_width):
         painter.end()
 
     buf = QBuffer()
-    buf.open(QIODevice.WriteOnly)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buf, 'PNG')
     return bytes(buf.data())
 

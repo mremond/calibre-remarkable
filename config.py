@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
-from PyQt5.Qt import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
+from qt.core import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
                       QCheckBox, QSpinBox, QGroupBox, QPushButton,
                       QFontDatabase)
 
