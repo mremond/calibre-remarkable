@@ -16,9 +16,7 @@ jobs:
       - name: Verify tag matches __init__.py version
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          file_version=$(grep -E "^\s*version\s*=" __init__.py \
-            | grep -oE '[0-9]+,\s*[0-9]+,\s*[0-9]+' \
-            | tr -d ' ' | tr ',' '.')
+          file_version=$(python3 scripts/plugin_version.py)
           echo "tag=$tag file_version=$file_version"
           if [ "$tag" != "$file_version" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match __init__.py version $file_version"
@@ -38,6 +36,8 @@ jobs:
           esac
 
           version="${GITHUB_REF_NAME#v}"
+          # Fails when CHANGELOG.md has no non-empty section for this version.
+          changelog_notes=$(python3 scripts/release_notes.py "$version")
           install_header=$(cat <<EOF
           ## Installation
 
@@ -49,11 +49,9 @@ jobs:
           EOF
           )
 
+          notes=$(printf '%s\n\n%s\n' "$install_header" "$changelog_notes")
+
           gh release create "$GITHUB_REF_NAME" remarkable_sync-*.zip \
             --title "$GITHUB_REF_NAME" \
-            --generate-notes \
+            --notes "$notes" \
             $prerelease_flag
-
-          current_body=$(gh release view "$GITHUB_REF_NAME" --json body -q .body)
-          prepended=$(printf '%s\n\n%s' "$install_header" "$current_body")
-          gh release edit "$GITHUB_REF_NAME" --notes "$prepended"
