@@ -105,8 +105,11 @@ def stop_remarkable_app(timeout=QUIT_TIMEOUT_SECONDS, poll=QUIT_POLL_SECONDS,
             subprocess.run(['taskkill', '/F', '/IM', 'reMarkable.exe'],
                            capture_output=True, timeout=10)
         elif platform == 'mac':
-            subprocess.run(['osascript', '-e', 'quit app "reMarkable"'],
-                           capture_output=True, timeout=10)
+            result = subprocess.run(['osascript', '-e', 'quit app "reMarkable"'],
+                                    capture_output=True, text=True, timeout=10)
+            if result.returncode != 0:
+                debug_log('osascript could not quit the reMarkable app (exit %s): %s'
+                          % (result.returncode, (result.stderr or '').strip()))
         else:
             for name in _PROCESS_NAMES:
                 subprocess.run(['pkill', '-x', name], capture_output=True, timeout=10)
@@ -191,8 +194,11 @@ def start_remarkable_app():
         elif platform == 'mac':
             result = subprocess.run(
                 ['open', '-a', 'reMarkable'],
-                capture_output=True, timeout=10
+                capture_output=True, text=True, timeout=10
             )
+            if result.returncode != 0:
+                debug_log('open -a reMarkable failed (exit %s): %s'
+                          % (result.returncode, (result.stderr or '').strip()))
             return result.returncode == 0
         else:  # Linux
             subprocess.Popen(
@@ -333,24 +339,22 @@ def _write_json(path, data):
         json.dump(data, f, indent=4)
 
 
-def _publish(staged, remove_moved_on_failure=True):
-    """Move staged files into place, in order.
+def _stage(staged, rm_path, doc_uuid, suffix):
+    """Register a temporary path for ``<doc_uuid><suffix>`` and return it."""
+    final = rm_path / f"{doc_uuid}{suffix}"
+    temp = rm_path / f"{doc_uuid}{suffix}.part"
+    staged.append((temp, final))
+    return temp
 
-    *staged* is a list of (temporary_path, final_path). The desktop app only
-    lists a document through its .metadata file, so callers put it last.
-    If any step fails, the files not yet moved are removed, and so are those
-    already moved unless *remove_moved_on_failure* is False (set when the
-    final names belong to a document that existed before), then the error is
-    raised.
+
+def _publish(staged):
+    """Rename staged (temporary_path, final_path) pairs into place, in order.
+
+    The desktop app only lists a document through its .metadata file, so
+    callers stage it last. Cleanup after a failure is the caller's.
     """
-    moved = []
-    try:
-        for temp, final in staged:
-            os.replace(temp, final)
-            moved.append(final)
-    except Exception:
-        _discard([t for t, _ in staged] + (moved if remove_moved_on_failure else []))
-        raise
+    for temp, final in staged:
+        os.replace(temp, final)
 
 
 def _discard(paths):
@@ -388,10 +392,7 @@ def update_existing_document(pdf_path, doc_uuid):
         new_file_size = os.path.getsize(pdf_path)
 
         def stage(suffix):
-            final = rm_path / f"{doc_uuid}{suffix}"
-            temp = rm_path / f"{doc_uuid}{suffix}.part"
-            staged.append((temp, final))
-            return temp
+            return _stage(staged, rm_path, doc_uuid, suffix)
 
         shutil.copy(pdf_path, stage('.pdf'))
 
@@ -418,6 +419,12 @@ def update_existing_document(pdf_path, doc_uuid):
 
             _write_json(stage('.content'), content)
 
+        # Update .pagedata if page count changed
+        pagedata_path = rm_path / f"{doc_uuid}.pagedata"
+        if pagedata_path.exists():
+            with open(stage('.pagedata'), 'w') as f:
+                f.write('\n' * (new_page_count + 1))
+
         # Update .metadata lastModified timestamp
         metadata_path = rm_path / f"{doc_uuid}.metadata"
         if metadata_path.exists():
@@ -428,13 +435,8 @@ def update_existing_document(pdf_path, doc_uuid):
 
             _write_json(stage('.metadata'), metadata)
 
-        # Update .pagedata if page count changed
-        pagedata_path = rm_path / f"{doc_uuid}.pagedata"
-        if pagedata_path.exists():
-            with open(stage('.pagedata'), 'w') as f:
-                f.write('\n' * (new_page_count + 1))
-
-        _publish(staged, remove_moved_on_failure=False)
+        # The old files stay valid until their rename; only temporary files are removed.
+        _publish(staged)
         return (True, "Document updated successfully")
 
     except Exception as e:
@@ -469,10 +471,7 @@ def send_to_remarkable(pdf_path, title, folder_uuid='', author=None):
     staged = []
 
     def stage(suffix):
-        final = rm_path / f"{doc_uuid}{suffix}"
-        temp = rm_path / f"{doc_uuid}{suffix}.part"
-        staged.append((temp, final))
-        return temp
+        return _stage(staged, rm_path, doc_uuid, suffix)
 
     try:
         file_size = os.path.getsize(pdf_path)
@@ -531,13 +530,9 @@ def send_to_remarkable(pdf_path, title, folder_uuid='', author=None):
 
         # Annotation and thumbnail folders
         for suffix in ('', '.thumbnails'):
-            temp, final = rm_path / f"{doc_uuid}{suffix}.part", rm_path / f"{doc_uuid}{suffix}"
-            staged.append((temp, final))
-            temp.mkdir()
+            stage(suffix).mkdir()
 
         _write_json(stage('.metadata'), metadata)
-        # The .metadata file must be the last one renamed.
-        staged.sort(key=lambda pair: pair[1].name.endswith('.metadata'))
 
         _publish(staged)
         return (True, doc_uuid, f"Successfully sent '{title}' to reMarkable")

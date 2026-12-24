@@ -179,9 +179,11 @@ class TestRemoveDir:
 
         assert 'could not remove temporary folder' in capsys.readouterr().err
 
-    def test_none_and_missing_folders_are_ignored(self, worker_module, tmp_path):
+    def test_none_and_missing_folders_are_ignored(self, worker_module, tmp_path, capsys):
         worker_module._remove_dir(None)
         worker_module._remove_dir(str(tmp_path / 'absent'))
+
+        assert capsys.readouterr().err == ''
 
 
 class TestBuildSendSummary:
@@ -227,4 +229,29 @@ class TestBuildSendSummary:
             False, 'Skipped', 'Skipped 3 existing book(s). No new books sent.')
 
     def test_nothing_happened_shows_nothing(self, worker_module):
-        assert self.summary(worker_module, success_count=0) is None
+        assert self.summary(worker_module, success_count=0, app_was_running=False,
+                            app_restarted=False) is None
+
+    def test_failed_restart_is_reported_after_errors_only(self, worker_module):
+        is_error, _, text = self.summary(worker_module, success_count=0, error_count=1,
+                                         messages=['a: bad'], app_restarted=False)
+
+        assert is_error
+        assert 'a: bad' in text
+        assert 'could not be restarted' in text
+
+    def test_failed_restart_is_reported_after_skips_only(self, worker_module):
+        _, title, text = self.summary(worker_module, success_count=0, skip_count=1,
+                                      app_restarted=False)
+
+        assert title == 'Skipped'
+        assert 'could not be restarted' in text
+
+    def test_failed_restart_is_reported_after_a_cancelled_run(self, worker_module):
+        assert self.summary(worker_module, success_count=0, app_restarted=False) == (
+            True, 'reMarkable App Closed', worker_module._NOT_RESTARTED)
+
+    def test_restarted_app_adds_no_warning_after_errors(self, worker_module):
+        _, _, text = self.summary(worker_module, success_count=0, error_count=1, messages=['x'])
+
+        assert 'restarted' not in text

@@ -568,3 +568,44 @@ class TestSilentFailuresAreLogged:
 
         assert doc['last_read'] is None
         assert any('soon' in m for m in logged)
+
+
+class TestMacCommandErrorsAreLogged:
+    """Intent: a refused quit or a failed relaunch on macOS leaves a debug-log message."""
+
+    def test_osascript_failure_is_logged_with_its_error(self, remarkable_module, monkeypatch, logged):
+        class Result:
+            returncode = 1
+            stdout = ''
+            stderr = 'Not authorized to send Apple events (-1743)'
+
+        monkeypatch.setattr(remarkable_module, '_platform', lambda: 'mac')
+        monkeypatch.setattr(remarkable_module.subprocess, 'run', lambda command, **kw: (
+            Result() if command[0] == 'osascript' else Completed(1)))
+
+        remarkable_module.stop_remarkable_app(timeout=0, sleep=lambda s: None)
+
+        assert any('osascript' in m and '-1743' in m for m in logged)
+
+    def test_open_failure_is_logged_with_its_error(self, remarkable_module, monkeypatch, logged):
+        class Result:
+            returncode = 1
+            stderr = 'Unable to find application named reMarkable'
+
+        monkeypatch.setattr(remarkable_module, '_platform', lambda: 'mac')
+        monkeypatch.setattr(remarkable_module.subprocess, 'run', lambda command, **kw: Result())
+
+        assert remarkable_module.start_remarkable_app() is False
+        assert any('open -a' in m and 'Unable to find' in m for m in logged)
+
+    def test_update_stages_pagedata_before_metadata(self, remarkable_module, desktop, pdf_factory, monkeypatch):
+        ok, doc_uuid, _ = remarkable_module.send_to_remarkable(str(pdf_factory(2)), 'T')
+        order = []
+        real_replace = remarkable_module.os.replace
+        monkeypatch.setattr(remarkable_module.os, 'replace',
+                            lambda src, dst: (order.append(str(dst).rsplit('/', 1)[-1]), real_replace(src, dst)))
+
+        ok, _ = remarkable_module.update_existing_document(str(pdf_factory(3, name='new.pdf')), doc_uuid)
+
+        assert ok
+        assert order[-1] == f'{doc_uuid}.metadata'

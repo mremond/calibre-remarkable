@@ -629,22 +629,28 @@ def export_single_book(book, output_dir, device_type, font_family, font_size, li
         _remove_dir(temp_dir)
 
 
+_NOT_RESTARTED = ("The reMarkable app was closed to add your books and could "
+                  "not be restarted. Start it to sync to your device.")
+
+
 def build_send_summary(success_count, skip_count, error_count, messages,
                        app_was_running, app_restarted, uuid_save_failures):
     """Text for the result dialog of a send.
 
     Returns (is_error, title, text), or None when there is nothing to show.
     *app_restarted* is whether start_remarkable_app reported success; the app
-    is only called restarted then.
+    is only called restarted then. When the plugin closed the app and could
+    not start it again, every outcome says so, even a cancelled run.
     """
+    not_restarted = app_was_running and not app_restarted
+
     if success_count > 0:
         msg = f"Successfully sent {success_count} book(s) to reMarkable."
 
         if app_was_running and app_restarted:
             msg += "\n\nThe reMarkable app has been restarted to sync your books."
-        elif app_was_running:
-            msg += ("\n\nThe reMarkable app was closed to add your books and could "
-                    "not be restarted. Start it to sync to your device.")
+        elif not_restarted:
+            msg += "\n\n" + _NOT_RESTARTED
         else:
             msg += "\n\nStart the reMarkable desktop app to sync to your device."
 
@@ -661,9 +667,18 @@ def build_send_summary(success_count, skip_count, error_count, messages,
             msg += "\n".join(messages[:5])
 
         return (False, 'Success', msg)
+
     if skip_count > 0 and error_count == 0:
-        return (False, 'Skipped',
-                f"Skipped {skip_count} existing book(s). No new books sent.")
-    if error_count > 0:
-        return (True, 'Error', "Failed to send book(s):\n" + "\n".join(messages[:5]))
-    return None
+        result = (False, 'Skipped',
+                  f"Skipped {skip_count} existing book(s). No new books sent.")
+    elif error_count > 0:
+        result = (True, 'Error', "Failed to send book(s):\n" + "\n".join(messages[:5]))
+    elif not_restarted:
+        return (True, 'reMarkable App Closed', _NOT_RESTARTED)
+    else:
+        return None
+
+    if not_restarted:
+        is_error, title, text = result
+        result = (is_error, title, text + "\n\n" + _NOT_RESTARTED)
+    return result

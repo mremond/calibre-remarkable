@@ -1,4 +1,4 @@
-"""Tests for ui.py with stand-ins for PyQt5 and calibre.
+"""Tests for ui.py with stand-ins for Qt (qt.core) and calibre.
 
 ui.py is loaded under stubbed modules; the stand-in QThread runs run() inline
 and signals record their emissions.
@@ -39,7 +39,7 @@ class SignalDescriptor:
 
 @pytest.fixture
 def ui(monkeypatch, remarkable_module, worker_module):
-    qt = types.ModuleType('PyQt5.Qt')
+    qt = types.ModuleType('qt.core')
     for name in ('QMenu', 'QProgressDialog', 'QMessageBox', 'QFileDialog'):
         setattr(qt, name, type(name, (), {}))
     qt.Qt = types.SimpleNamespace()
@@ -48,8 +48,7 @@ def ui(monkeypatch, remarkable_module, worker_module):
 
     config = types.SimpleNamespace(prefs={'col_rm_uuid': '#rm_uuid'})
     stubs = {
-        'PyQt5': types.ModuleType('PyQt5'),
-        'PyQt5.Qt': qt,
+        'qt.core': qt,
         'calibre.gui2': types.SimpleNamespace(error_dialog=None, info_dialog=None),
         'calibre.gui2.actions': types.SimpleNamespace(InterfaceAction=object),
         'calibre_plugins': types.ModuleType('calibre_plugins'),
@@ -210,3 +209,28 @@ class TestRestartMessage:
         text, _ = self.finish(ui, remarkable_module, monkeypatch, started=True, uuid_failures=1)
 
         assert 'never sync their reading position' in text
+
+
+class TestAppThatWillNotQuit:
+    """Intent: when the app does not exit, the send stops with a message and starts nothing."""
+
+    def test_error_dialog_and_no_worker(self, ui, remarkable_module, monkeypatch):
+        shown = []
+        monkeypatch.setattr(ui, 'error_dialog', lambda gui, title, text, show: shown.append((title, text)))
+        monkeypatch.setattr(remarkable_module, 'check_remarkable_app_installed', lambda: (True, '/rm'))
+        monkeypatch.setattr(remarkable_module, 'is_remarkable_app_running', lambda: True)
+        monkeypatch.setattr(remarkable_module, 'stop_remarkable_app', lambda: False)
+        started = []
+        monkeypatch.setattr(ui, 'SendWorkerThread', lambda *a, **k: started.append(a))
+        action = make_action(ui, FakeDb(False))
+        action.gui = types.SimpleNamespace(
+            library_view=types.SimpleNamespace(get_selected_ids=lambda: [7]),
+            current_db=types.SimpleNamespace(new_api=object()))
+        action._collect_books = lambda ids: [BOOK]
+
+        action.send_to_remarkable()
+
+        assert started == []
+        assert action._app_was_running is False
+        (title, text), = shown
+        assert 'did not quit' in text
