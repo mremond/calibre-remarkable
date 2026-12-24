@@ -26,7 +26,6 @@ class ReMarkableSync(InterfaceActionBase):
     
     def config_widget(self):
         from calibre_plugins.remarkable_sync.config import ConfigWidget
-        from calibre.gui2 import gui_prefs
         cw = ConfigWidget()
         # Try to get database access for custom columns
         try:

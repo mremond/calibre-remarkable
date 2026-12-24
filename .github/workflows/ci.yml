@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.10', '3.13']
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install tools
+        run: python -m pip install ruff pytest
+
+      - name: Compile
+        run: python -m compileall -q .
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Test
+        run: python -m pytest
+
+      - name: Build plugin zip
+        run: make dist
+
+      - name: Check zip layout
+        run: |
+          # Calibre loads a plugin zip only if the plugin files sit at its top level.
+          listing=$(unzip -Z1 remarkable_sync-*.zip)
+          for f in __init__.py ui.py main.py worker.py remarkable.py config.py plugin-import-name-remarkable_sync.txt; do
+            if ! printf '%s\n' "$listing" | grep -qx "$f"; then
+              echo "::error::$f is not at the top level of the zip"
+              exit 1
+            fi
+          done
