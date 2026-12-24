@@ -491,16 +491,14 @@ class TestWindowsExecutable:
     ENV = {'ProgramFiles': r'C:\Program Files', 'ProgramFiles(x86)': r'C:\Program Files (x86)',
            'APPDATA': r'C:\Users\me\AppData\Roaming'}
 
-    def test_install_folders_come_first_then_registry_then_configured(self, remarkable_module):
+    def test_install_folders_come_first_then_registry(self, remarkable_module):
         candidates = remarkable_module.windows_executable_candidates(
-            self.ENV, registry_path=r'D:\Apps\reMarkable\reMarkable.exe',
-            configured_path=r'E:\mine\reMarkable.exe')
+            self.ENV, registry_path=r'D:\Apps\reMarkable\reMarkable.exe')
 
         assert candidates == [
             r'C:\Program Files\reMarkable\reMarkable.exe',
             r'C:\Program Files (x86)\reMarkable\reMarkable.exe',
-            r'D:\Apps\reMarkable\reMarkable.exe',
-            r'E:\mine\reMarkable.exe']
+            r'D:\Apps\reMarkable\reMarkable.exe']
 
     def test_the_data_folder_is_never_a_candidate(self, remarkable_module):
         candidates = remarkable_module.windows_executable_candidates(self.ENV)

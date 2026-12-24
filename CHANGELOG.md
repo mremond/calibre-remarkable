@@ -35,8 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Restart message** says the reMarkable app was restarted only when it
   was; otherwise it asks you to start it.
 - **Windows**: reMarkable.exe is started from its install folder (Program
-  Files, Program Files (x86), the registry entry, or the `remarkable_exe_path`
-  setting) instead of the data folder.
+  Files, Program Files (x86) or the folder Windows has registered for it)
+  instead of the data folder.
 - **Quitting the app** matches the process by exact name, asks the app to
   quit on macOS, waits up to 15 seconds for it to exit and stops the send
   with a message if it does not.

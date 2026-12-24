@@ -128,7 +128,7 @@ def stop_remarkable_app(timeout=QUIT_TIMEOUT_SECONDS, poll=QUIT_POLL_SECONDS,
         sleep(poll)
 
 
-def windows_executable_candidates(env=None, registry_path=None, configured_path=''):
+def windows_executable_candidates(env=None, registry_path=None):
     """Places reMarkable.exe may be installed on Windows, best first.
 
     %APPDATA%\\remarkable is the app's data folder and holds no executable, so
@@ -142,8 +142,6 @@ def windows_executable_candidates(env=None, registry_path=None, configured_path=
             candidates.append(ntpath.join(base, 'reMarkable', 'reMarkable.exe'))
     if registry_path:
         candidates.append(registry_path)
-    if configured_path:
-        candidates.append(configured_path)
     seen = set()
     return [c for c in candidates if not (c.lower() in seen or seen.add(c.lower()))]
 
@@ -164,14 +162,6 @@ def _registered_windows_executable():
     return ''
 
 
-def _configured_executable():
-    try:
-        from calibre_plugins.remarkable_sync.config import prefs
-        return prefs.get('remarkable_exe_path', '')
-    except Exception:
-        return ''
-
-
 def start_remarkable_app():
     """
     Start the reMarkable desktop app.
@@ -183,8 +173,7 @@ def start_remarkable_app():
         platform = _platform()
         if platform == 'windows':
             candidates = windows_executable_candidates(
-                registry_path=_registered_windows_executable(),
-                configured_path=_configured_executable())
+                registry_path=_registered_windows_executable())
             for exe in candidates:
                 if os.path.exists(exe):
                     subprocess.Popen([exe], start_new_session=True)
