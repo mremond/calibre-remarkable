@@ -314,7 +314,8 @@ def make_cover_fullbleed(epub_path, pdf_path, log=None):
             log('reMarkable Sync: no cover image found in EPUB; skipping cover page')
             return
 
-        cover_data = container.raw_data(cover_name)
+        # decode=False: an SVG cover comes back as str otherwise, which Qt's QByteArray rejects.
+        cover_data = container.raw_data(cover_name, decode=False)
         if not cover_data:
             log('reMarkable Sync: cover image %s is empty; skipping cover page' % cover_name)
             return
