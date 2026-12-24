@@ -10,7 +10,28 @@ conflicts. The outer function runs in a ThreadedJob for progress reporting.
 import os
 import re
 import shutil
+import sys
 import tempfile
+import traceback
+
+
+def _debug(message):
+    """Write *message* to calibre's debug log (stdout, shown by calibre-debug -g)."""
+    text = 'reMarkable Sync: ' + message
+    try:
+        from calibre import prints
+        prints(text)
+    except Exception:
+        print(text, file=sys.stderr)
+
+
+def _remove_dir(path):
+    """Remove a temporary folder; report, never raise, when that fails."""
+    try:
+        if path and os.path.exists(path):
+            shutil.rmtree(path)
+    except Exception:
+        _debug('could not remove temporary folder %s:\n%s' % (path, traceback.format_exc()))
 
 
 def convert_epub_to_pdf(epub_path, title, device_type='rmpp', font_family='', font_size=12.0,
@@ -133,13 +154,14 @@ blockquote, .quote, .epigraph, .pullquote {{
             # Post-process: add full-bleed cover
             make_cover_fullbleed(epub_path, pdf_path, log)
             return {'success': True, 'pdf_path': pdf_path, 'error': ''}
-        else:
-            return {'success': False, 'pdf_path': None,
-                    'error': 'Conversion completed but output file not created'}
+        _remove_dir(output_dir)
+        return {'success': False, 'pdf_path': None,
+                'error': 'Conversion completed but output file not created'}
 
     except Exception:
-        import traceback
-        return {'success': False, 'pdf_path': None, 'error': traceback.format_exc()}
+        error = traceback.format_exc()
+        _remove_dir(output_dir)
+        return {'success': False, 'pdf_path': None, 'error': error}
 
 
 # Below this relative luminance, white text has more contrast than black text
@@ -237,7 +259,6 @@ def has_dark_page_background(epub_path, log):
                             return True
         return False
     except Exception:
-        import traceback
         log('reMarkable Sync: could not check the page background color:\n%s'
             % traceback.format_exc())
         return False
@@ -382,7 +403,6 @@ def make_cover_fullbleed(epub_path, pdf_path, log=None):
 
     except Exception:
         # Keep the original PDF (without cover) but surface the cause
-        import traceback
         log('reMarkable Sync: cover insertion failed:\n%s' % traceback.format_exc())
 
 
@@ -489,11 +509,7 @@ def process_single_book(book, folder_uuid, device_type, font_family, font_size, 
 
     finally:
         # Clean up temp conversion files
-        if temp_dir and os.path.exists(temp_dir):
-            try:
-                shutil.rmtree(temp_dir)
-            except Exception:
-                pass
+        _remove_dir(temp_dir)
 
 
 def build_display_title(title, author, series, series_index):
@@ -610,8 +626,59 @@ def export_single_book(book, output_dir, device_type, font_family, font_size, li
         return (False, f'{title}: {str(e)}', None)
 
     finally:
-        if temp_dir and os.path.exists(temp_dir):
-            try:
-                shutil.rmtree(temp_dir)
-            except Exception:
-                pass
+        _remove_dir(temp_dir)
+
+
+_NOT_RESTARTED = ("The reMarkable app was closed to add your books and could "
+                  "not be restarted. Start it to sync to your device.")
+
+
+def build_send_summary(success_count, skip_count, error_count, messages,
+                       app_was_running, app_restarted, uuid_save_failures):
+    """Text for the result dialog of a send.
+
+    Returns (is_error, title, text), or None when there is nothing to show.
+    *app_restarted* is whether start_remarkable_app reported success; the app
+    is only called restarted then. When the plugin closed the app and could
+    not start it again, every outcome says so, even a cancelled run.
+    """
+    not_restarted = app_was_running and not app_restarted
+
+    if success_count > 0:
+        msg = f"Successfully sent {success_count} book(s) to reMarkable."
+
+        if app_was_running and app_restarted:
+            msg += "\n\nThe reMarkable app has been restarted to sync your books."
+        elif not_restarted:
+            msg += "\n\n" + _NOT_RESTARTED
+        else:
+            msg += "\n\nStart the reMarkable desktop app to sync to your device."
+
+        if uuid_save_failures > 0:
+            msg += (f"\n\nCould not save the reMarkable ID in the UUID column for "
+                    f"{uuid_save_failures} book(s). Those books will never sync their "
+                    "reading position.")
+
+        if skip_count > 0:
+            msg += f"\n\nSkipped {skip_count} existing book(s)."
+
+        if error_count > 0:
+            msg += f"\n\nFailed to send {error_count} book(s):\n"
+            msg += "\n".join(messages[:5])
+
+        return (False, 'Success', msg)
+
+    if skip_count > 0 and error_count == 0:
+        result = (False, 'Skipped',
+                  f"Skipped {skip_count} existing book(s). No new books sent.")
+    elif error_count > 0:
+        result = (True, 'Error', "Failed to send book(s):\n" + "\n".join(messages[:5]))
+    elif not_restarted:
+        return (True, 'reMarkable App Closed', _NOT_RESTARTED)
+    else:
+        return None
+
+    if not_restarted:
+        is_error, title, text = result
+        result = (is_error, title, text + "\n\n" + _NOT_RESTARTED)
+    return result

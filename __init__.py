@@ -34,7 +34,11 @@ class ReMarkableSync(InterfaceActionBase):
             if gui and hasattr(gui, 'current_db'):
                 cw.populate_custom_columns(gui.current_db)
         except Exception:
-            pass  # Config can work without db access
+            # Config works without db access, so only log it.
+            import traceback
+            from calibre import prints
+            prints('reMarkable Sync: no database access for the settings dialog:\n'
+                   + traceback.format_exc())
         return cw
     
     def save_settings(self, config_widget):

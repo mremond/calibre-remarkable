@@ -1,13 +1,45 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
+import ntpath
 import os
 import json
+import sys
+import traceback
 import uuid as uuid_module
 import time
 import shutil
 import subprocess
 from pathlib import Path
+
+# How long to wait for the desktop app to exit after asking it to quit.
+QUIT_TIMEOUT_SECONDS = 15.0
+QUIT_POLL_SECONDS = 0.25
+
+# Process names of the desktop app, matched exactly (never as a command-line
+# substring, which also matches calibre running from a reMarkable folder).
+_PROCESS_NAMES = ('reMarkable', 'remarkable')
+
+
+def debug_log(message, with_traceback=False):
+    """Write *message* to calibre's debug log (stdout, shown by calibre-debug -g)."""
+    text = 'reMarkable Sync: ' + message
+    if with_traceback:
+        text += '\n' + traceback.format_exc()
+    try:
+        from calibre import prints
+        prints(text)
+    except Exception:
+        print(text, file=sys.stderr)
+
+
+def _platform():
+    if os.name == 'nt':
+        return 'windows'
+    if os.uname().sysname == 'Darwin':
+        return 'mac'
+    return 'linux'
+
 
 def get_remarkable_path():
     """Get platform-specific reMarkable desktop app path"""
@@ -38,45 +70,96 @@ def check_remarkable_app_installed():
 def is_remarkable_app_running():
     """Check if the reMarkable desktop app is currently running."""
     try:
-        if os.name == 'nt':  # Windows
+        platform = _platform()
+        if platform == 'windows':
             result = subprocess.run(
                 ['tasklist', '/FI', 'IMAGENAME eq reMarkable.exe'],
                 capture_output=True, text=True, timeout=5
             )
             return 'reMarkable.exe' in result.stdout
-        else:  # macOS and Linux
+        for name in _PROCESS_NAMES:
             result = subprocess.run(
-                ['pgrep', '-f', 'reMarkable'],
+                ['pgrep', '-x', name],
                 capture_output=True, text=True, timeout=5
             )
-            return result.returncode == 0
+            if result.returncode == 0:
+                return True
+        return False
     except Exception:
+        debug_log('could not check whether the reMarkable app is running', True)
         return False
 
 
-def stop_remarkable_app():
+def stop_remarkable_app(timeout=QUIT_TIMEOUT_SECONDS, poll=QUIT_POLL_SECONDS,
+                        sleep=time.sleep, clock=time.monotonic):
     """
-    Stop the reMarkable desktop app.
+    Ask the reMarkable desktop app to quit and wait until it has exited.
 
     Returns:
-        bool: True if stopped successfully or wasn't running
+        bool: True if the app is no longer running, False if it is still
+        running after *timeout* seconds or could not be asked to quit.
     """
     try:
-        if os.name == 'nt':  # Windows
-            subprocess.run(
-                ['taskkill', '/F', '/IM', 'reMarkable.exe'],
-                capture_output=True, timeout=10
-            )
-        else:  # macOS and Linux
-            subprocess.run(
-                ['pkill', '-f', 'reMarkable'],
-                capture_output=True, timeout=10
-            )
-        # Wait a moment for the app to fully close
-        time.sleep(1)
-        return True
+        platform = _platform()
+        if platform == 'windows':
+            subprocess.run(['taskkill', '/F', '/IM', 'reMarkable.exe'],
+                           capture_output=True, timeout=10)
+        elif platform == 'mac':
+            result = subprocess.run(['osascript', '-e', 'quit app "reMarkable"'],
+                                    capture_output=True, text=True, timeout=10)
+            if result.returncode != 0:
+                debug_log('osascript could not quit the reMarkable app (exit %s): %s'
+                          % (result.returncode, (result.stderr or '').strip()))
+        else:
+            for name in _PROCESS_NAMES:
+                subprocess.run(['pkill', '-x', name], capture_output=True, timeout=10)
     except Exception:
+        debug_log('could not ask the reMarkable app to quit', True)
         return False
+
+    deadline = clock() + timeout
+    while True:
+        if not is_remarkable_app_running():
+            return True
+        if clock() >= deadline:
+            debug_log('the reMarkable app was still running %s seconds after '
+                      'it was asked to quit' % timeout)
+            return False
+        sleep(poll)
+
+
+def windows_executable_candidates(env=None, registry_path=None):
+    """Places reMarkable.exe may be installed on Windows, best first.
+
+    %APPDATA%\\remarkable is the app's data folder and holds no executable, so
+    it is not a candidate.
+    """
+    env = os.environ if env is None else env
+    candidates = []
+    for variable in ('ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432'):
+        base = env.get(variable)
+        if base:
+            candidates.append(ntpath.join(base, 'reMarkable', 'reMarkable.exe'))
+    if registry_path:
+        candidates.append(registry_path)
+    seen = set()
+    return [c for c in candidates if not (c.lower() in seen or seen.add(c.lower()))]
+
+
+def _registered_windows_executable():
+    """The path Windows has registered for reMarkable.exe, or ''."""
+    try:
+        import winreg
+        key_path = r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\reMarkable.exe'
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(hive, key_path) as key:
+                    return winreg.QueryValueEx(key, '')[0]
+            except OSError:
+                continue
+    except Exception:
+        debug_log('could not read the reMarkable registry entry', True)
+    return ''
 
 
 def start_remarkable_app():
@@ -84,20 +167,28 @@ def start_remarkable_app():
     Start the reMarkable desktop app.
 
     Returns:
-        bool: True if started successfully
+        bool: True only if the app was launched
     """
     try:
-        if os.name == 'nt':  # Windows
-            app_path = Path(os.getenv('APPDATA')) / 'remarkable' / 'reMarkable.exe'
-            if app_path.exists():
-                subprocess.Popen([str(app_path)], start_new_session=True)
-                return True
-        elif os.uname().sysname == 'Darwin':  # macOS
-            subprocess.Popen(
+        platform = _platform()
+        if platform == 'windows':
+            candidates = windows_executable_candidates(
+                registry_path=_registered_windows_executable())
+            for exe in candidates:
+                if os.path.exists(exe):
+                    subprocess.Popen([exe], start_new_session=True)
+                    return True
+            debug_log('reMarkable.exe not found; looked in: ' + ', '.join(candidates))
+            return False
+        elif platform == 'mac':
+            result = subprocess.run(
                 ['open', '-a', 'reMarkable'],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                capture_output=True, text=True, timeout=10
             )
-            return True
+            if result.returncode != 0:
+                debug_log('open -a reMarkable failed (exit %s): %s'
+                          % (result.returncode, (result.stderr or '').strip()))
+            return result.returncode == 0
         else:  # Linux
             subprocess.Popen(
                 ['remarkable'],
@@ -106,8 +197,9 @@ def start_remarkable_app():
             )
             return True
     except Exception:
-        pass
+        debug_log('could not start the reMarkable app', True)
     return False
+
 
 def get_all_folders():
     """Get all (non-trashed) folders from reMarkable, with full paths.
@@ -128,6 +220,7 @@ def get_all_folders():
             with open(metadata_file) as f:
                 metadata = json.load(f)
         except Exception:
+            debug_log('skipping unreadable metadata file %s' % metadata_file, True)
             continue
         if metadata.get('type') != 'CollectionType':
             continue
@@ -166,83 +259,32 @@ def get_all_folders():
     return folders
 
 
+class PageCountError(Exception):
+    """The page count of a PDF could not be read."""
+
+
+def _get_podofo():
+    from calibre.utils.podofo import get_podofo
+    return get_podofo()
+
+
 def get_pdf_page_count(pdf_path):
-    """Get the number of pages in a PDF file"""
-    import subprocess
+    """Number of pages in the PDF, read with calibre's podofo.
 
-    # Method 1: Try pdfinfo (from poppler-utils)
+    Raises PageCountError when the file cannot be opened or reports no pages.
+    """
     try:
-        result = subprocess.run(['pdfinfo', pdf_path],
-                                capture_output=True, text=True, timeout=10)
-        if result.returncode == 0:
-            for line in result.stdout.split('\n'):
-                if line.startswith('Pages:'):
-                    return int(line.split(':')[1].strip())
-    except (FileNotFoundError, subprocess.TimeoutExpired, ValueError):
-        pass
+        doc = _get_podofo().PDFDoc()
+        doc.open(str(pdf_path))
+        count = doc.page_count()
+    except Exception as e:
+        debug_log('could not read the page count of %s' % pdf_path, True)
+        raise PageCountError(
+            "Could not read the number of pages of the PDF (%s)" % e) from e
+    if not isinstance(count, int) or count < 1:
+        raise PageCountError("The PDF reports %r pages" % (count,))
+    return count
 
-    # Method 2: Try PyPDF2 (if available)
-    try:
-        import PyPDF2
-        with open(pdf_path, 'rb') as f:
-            pdf = PyPDF2.PdfReader(f)
-            return len(pdf.pages)
-    except (ImportError, Exception):
-        pass
-
-    # Method 3: Try pikepdf (if available)
-    try:
-        import pikepdf
-        with pikepdf.open(pdf_path) as pdf:
-            return len(pdf.pages)
-    except (ImportError, Exception):
-        pass
-
-    # Method 4: Try Calibre's PDF reader
-    try:
-        from calibre.ebooks.pdf.render.from_html import PDFStream
-        from io import BytesIO
-
-        with open(pdf_path, 'rb') as f:
-            pdf_data = f.read()
-
-        stream = PDFStream(BytesIO(pdf_data), False)
-        return stream.page_count()
-    except Exception:
-        pass
-
-    # Method 5: Count PDF page objects directly
-    try:
-        with open(pdf_path, 'rb') as f:
-            content = f.read()
-            # Look for /Type /Page entries
-            import re
-            pages = re.findall(rb'/Type\s*/Page[^s]', content)
-            if pages:
-                return len(pages)
-    except Exception:
-        pass
-
-    # Method 6: Use qpdf if available
-    try:
-        result = subprocess.run(['qpdf', '--show-npages', pdf_path],
-                                capture_output=True, text=True, timeout=10)
-        if result.returncode == 0:
-            return int(result.stdout.strip())
-    except (FileNotFoundError, subprocess.TimeoutExpired, ValueError):
-        pass
-
-    # If all methods fail, estimate from file size (rough approximation)
-    # Average PDF page is ~50-100KB, use conservative estimate
-    try:
-        file_size = os.path.getsize(pdf_path)
-        estimated_pages = max(1, file_size // 75000)  # Conservative estimate
-        return estimated_pages
-    except Exception:
-        pass
-
-    # Last resort: return a default value
-    return 100  # Default page count if all else fails
 
 def find_existing_document(title, folder_uuid=''):
     """
@@ -275,9 +317,44 @@ def find_existing_document(title, folder_uuid=''):
                     'parent': metadata.get('parent', '')
                 }
         except Exception:
+            debug_log('skipping unreadable metadata file %s' % metadata_file, True)
             continue
 
     return None
+
+
+def _write_json(path, data):
+    with open(path, 'w') as f:
+        json.dump(data, f, indent=4)
+
+
+def _stage(staged, rm_path, doc_uuid, suffix):
+    """Register a temporary path for ``<doc_uuid><suffix>`` and return it."""
+    final = rm_path / f"{doc_uuid}{suffix}"
+    temp = rm_path / f"{doc_uuid}{suffix}.part"
+    staged.append((temp, final))
+    return temp
+
+
+def _publish(staged):
+    """Rename staged (temporary_path, final_path) pairs into place, in order.
+
+    The desktop app only lists a document through its .metadata file, so
+    callers stage it last. Cleanup after a failure is the caller's.
+    """
+    for temp, final in staged:
+        os.replace(temp, final)
+
+
+def _discard(paths):
+    for path in paths:
+        try:
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            elif os.path.lexists(path):
+                os.remove(path)
+        except OSError:
+            debug_log('could not remove %s' % path, True)
 
 
 def update_existing_document(pdf_path, doc_uuid):
@@ -297,13 +374,16 @@ def update_existing_document(pdf_path, doc_uuid):
     if not rm_path.exists():
         return (False, "reMarkable directory not found")
 
+    staged = []
     try:
         # Get new page count
         new_page_count = get_pdf_page_count(pdf_path)
         new_file_size = os.path.getsize(pdf_path)
 
-        # Update PDF file
-        shutil.copy(pdf_path, rm_path / f"{doc_uuid}.pdf")
+        def stage(suffix):
+            return _stage(staged, rm_path, doc_uuid, suffix)
+
+        shutil.copy(pdf_path, stage('.pdf'))
 
         # Update .content with new page count and size
         content_path = rm_path / f"{doc_uuid}.content"
@@ -326,8 +406,13 @@ def update_existing_document(pdf_path, doc_uuid):
             content['originalPageCount'] = new_page_count
             content['sizeInBytes'] = str(new_file_size)
 
-            with open(content_path, 'w') as f:
-                json.dump(content, f, indent=4)
+            _write_json(stage('.content'), content)
+
+        # Update .pagedata if page count changed
+        pagedata_path = rm_path / f"{doc_uuid}.pagedata"
+        if pagedata_path.exists():
+            with open(stage('.pagedata'), 'w') as f:
+                f.write('\n' * (new_page_count + 1))
 
         # Update .metadata lastModified timestamp
         metadata_path = rm_path / f"{doc_uuid}.metadata"
@@ -337,18 +422,15 @@ def update_existing_document(pdf_path, doc_uuid):
 
             metadata['lastModified'] = str(int(time.time() * 1000))
 
-            with open(metadata_path, 'w') as f:
-                json.dump(metadata, f, indent=4)
+            _write_json(stage('.metadata'), metadata)
 
-        # Update .pagedata if page count changed
-        pagedata_path = rm_path / f"{doc_uuid}.pagedata"
-        if pagedata_path.exists():
-            with open(pagedata_path, 'w') as f:
-                f.write('\n' * (new_page_count + 1))
-
+        # The old files stay valid until their rename; only temporary files are removed.
+        _publish(staged)
         return (True, "Document updated successfully")
 
     except Exception as e:
+        _discard([t for t, _ in staged])
+        debug_log('updating %s failed' % doc_uuid, True)
         return (False, f"Error updating document: {str(e)}")
 
 
@@ -356,31 +438,35 @@ def send_to_remarkable(pdf_path, title, folder_uuid='', author=None):
     """
     Send PDF to reMarkable desktop app
 
+    Every file is first written under a temporary name and renamed at the end,
+    .metadata last, so the desktop app never sees a half-written document and
+    a failed step leaves nothing behind.
+
     Returns:
         tuple: (success, uuid, message)
     """
     rm_path = get_remarkable_path()
-    
+
     if not rm_path.exists():
         return (False, None, f"reMarkable desktop app directory not found at {rm_path}")
-    
-    # Get page count
-    page_count = get_pdf_page_count(pdf_path)
-    if page_count is None:
-        return (False, None, "Could not determine PDF page count")
-    
-    # Get file size
-    file_size = os.path.getsize(pdf_path)
-    
-    # Generate UUIDs
+
+    try:
+        page_count = get_pdf_page_count(pdf_path)
+    except PageCountError as e:
+        return (False, None, str(e))
+
     doc_uuid = str(uuid_module.uuid4())
     page_uuids = [str(uuid_module.uuid4()) for _ in range(page_count)]
-    
+    staged = []
+
+    def stage(suffix):
+        return _stage(staged, rm_path, doc_uuid, suffix)
+
     try:
-        # 1. Copy PDF
-        shutil.copy(pdf_path, rm_path / f"{doc_uuid}.pdf")
-        
-        # 2. Create .metadata
+        file_size = os.path.getsize(pdf_path)
+
+        shutil.copy(pdf_path, stage('.pdf'))
+
         timestamp_ms = str(int(time.time() * 1000))
         metadata = {
             "createdTime": timestamp_ms,
@@ -394,11 +480,7 @@ def send_to_remarkable(pdf_path, title, folder_uuid='', author=None):
             "type": "DocumentType",
             "visibleName": title
         }
-        
-        with open(rm_path / f"{doc_uuid}.metadata", 'w') as f:
-            json.dump(metadata, f, indent=4)
-        
-        # 3. Create .content
+
         content = {
             "coverPageNumber": 0,
             "customZoomCenterX": 0,
@@ -428,29 +510,27 @@ def send_to_remarkable(pdf_path, title, folder_uuid='', author=None):
             "textScale": 1,
             "zoomMode": "bestFit"
         }
-        
-        with open(rm_path / f"{doc_uuid}.content", 'w') as f:
-            json.dump(content, f, indent=4)
-        
-        # 4. Create .local
-        local = {"contentFormatVersion": 1}
-        with open(rm_path / f"{doc_uuid}.local", 'w') as f:
-            json.dump(local, f, indent=4)
-        
-        # 5. Create .pagedata (empty lines)
-        with open(rm_path / f"{doc_uuid}.pagedata", 'w') as f:
+
+        _write_json(stage('.content'), content)
+        _write_json(stage('.local'), {"contentFormatVersion": 1})
+
+        with open(stage('.pagedata'), 'w') as f:
             f.write('\n' * (page_count + 1))
-        
-        # 6. Create annotation directory
-        (rm_path / doc_uuid).mkdir(exist_ok=True)
-        
-        # 7. Create thumbnails directory
-        (rm_path / f"{doc_uuid}.thumbnails").mkdir(exist_ok=True)
-        
+
+        # Annotation and thumbnail folders
+        for suffix in ('', '.thumbnails'):
+            stage(suffix).mkdir()
+
+        _write_json(stage('.metadata'), metadata)
+
+        _publish(staged)
         return (True, doc_uuid, f"Successfully sent '{title}' to reMarkable")
-        
+
     except Exception as e:
+        _discard([t for t, _ in staged] + [f for _, f in staged])
+        debug_log('sending %r failed' % title, True)
         return (False, None, f"Error: {str(e)}")
+
 
 def get_all_documents_with_progress(folder_uuid=None):
     """
@@ -499,7 +579,7 @@ def get_all_documents_with_progress(folder_uuid=None):
                         content = json.load(f)
                     total_pages = content.get('pageCount', 0)
                 except Exception:
-                    pass
+                    debug_log('could not read %s' % content_path, True)
 
             # Calculate progress as 0-100 percentage (compatible with Reading Goal)
             progress = 0.0
@@ -513,7 +593,7 @@ def get_all_documents_with_progress(folder_uuid=None):
                     from datetime import datetime, timezone
                     last_read = datetime.fromtimestamp(int(last_opened_ms) / 1000, tz=timezone.utc)
                 except Exception:
-                    pass
+                    debug_log('invalid lastOpened value %r in %s' % (last_opened_ms, metadata_file), True)
 
             documents.append({
                 'uuid': doc_uuid,
@@ -525,6 +605,7 @@ def get_all_documents_with_progress(folder_uuid=None):
             })
 
         except Exception:
+            debug_log('skipping unreadable metadata file %s' % metadata_file, True)
             continue
 
     return documents
