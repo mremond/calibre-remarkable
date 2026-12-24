@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 from PyQt5.Qt import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
-                      QCheckBox, QSpinBox, QGroupBox, QLineEdit, QPushButton,
+                      QCheckBox, QSpinBox, QGroupBox, QPushButton,
                       QFontDatabase)
 
 from calibre.utils.config import JSONConfig

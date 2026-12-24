@@ -125,6 +125,18 @@ Debug output appears in the terminal, useful for troubleshooting plugin issues.
 3. Restart Calibre (or use the debug console to reload)
 4. Test via **Tools → reMarkable Sync → Send to reMarkable**
 
+### Tests and checks
+
+The unit tests and the linter run without calibre:
+
+```bash
+pip install pytest ruff
+ruff check .
+python -m pytest
+```
+
+The same checks run on every pull request.
+
 ### Accessing Plugin Settings
 
 **Preferences → Plugins → User interface action → reMarkable Sync → Customize plugin**

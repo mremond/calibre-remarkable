@@ -1,0 +1,6 @@
+target-version = "py39"
+builtins = ["get_icons", "_"]
+
+[lint]
+# Pyflakes plus bare except; keep the set small so existing style is untouched.
+select = ["F", "E722"]

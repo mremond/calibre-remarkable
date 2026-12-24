@@ -137,7 +137,7 @@ blockquote, .quote, .epigraph, .pullquote {{
             return {'success': False, 'pdf_path': None,
                     'error': 'Conversion completed but output file not created'}
 
-    except Exception as e:
+    except Exception:
         import traceback
         return {'success': False, 'pdf_path': None, 'error': traceback.format_exc()}
 
@@ -494,6 +494,17 @@ def process_single_book(book, folder_uuid, device_type, font_family, font_size, 
                 shutil.rmtree(temp_dir)
             except Exception:
                 pass
+
+
+def build_display_title(title, author, series, series_index):
+    """Return the reMarkable document name: 'Series-Number Title - Author'."""
+    display_title = title
+    if series:
+        idx = int(series_index) if series_index == int(series_index) else series_index
+        display_title = f"{series}-{idx} {title}"
+    if author:
+        display_title = f"{display_title} - {author}"
+    return display_title
 
 
 _FILENAME_FORBIDDEN = '<>:"/\\|?*'

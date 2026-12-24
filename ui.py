@@ -3,7 +3,7 @@
 
 from datetime import timezone
 
-from PyQt5.Qt import (QMenu, QIcon, QProgressDialog, QApplication, Qt,
+from PyQt5.Qt import (QMenu, QProgressDialog, Qt,
                        QMessageBox, QThread, QFileDialog, pyqtSignal)
 
 from calibre.gui2.actions import InterfaceAction
@@ -372,7 +372,7 @@ class ReMarkableSyncAction(InterfaceAction):
                         show=True)
         elif error_count > 0:
             error_dialog(self.gui, 'Error',
-                         f"Failed to send book(s):\n" + "\n".join(messages[:5]),
+                         "Failed to send book(s):\n" + "\n".join(messages[:5]),
                          show=True)
 
     def sync_positions(self):
@@ -480,6 +480,7 @@ class ReMarkableSyncAction(InterfaceAction):
 
     def _collect_books(self, ids):
         """Build the list of book dicts consumed by the worker threads."""
+        from calibre_plugins.remarkable_sync.worker import build_display_title
         books = []
         for book_id in ids:
             mi = self._db.get_metadata(book_id)
@@ -488,12 +489,7 @@ class ReMarkableSyncAction(InterfaceAction):
                 continue
 
             author = mi.authors[0] if mi.authors else None
-            display_title = mi.title
-            if mi.series:
-                idx = int(mi.series_index) if mi.series_index == int(mi.series_index) else mi.series_index
-                display_title = f"{mi.series}-{idx} {mi.title}"
-            if author:
-                display_title = f"{display_title} - {author}"
+            display_title = build_display_title(mi.title, author, mi.series, mi.series_index)
 
             books.append({
                 'book_id': book_id,

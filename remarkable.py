@@ -452,26 +452,6 @@ def send_to_remarkable(pdf_path, title, folder_uuid='', author=None):
     except Exception as e:
         return (False, None, f"Error: {str(e)}")
 
-def get_reading_position(doc_uuid):
-    """Get reading position for a document"""
-    rm_path = get_remarkable_path()
-    metadata_path = rm_path / f"{doc_uuid}.metadata"
-
-    if not metadata_path.exists():
-        return None
-
-    try:
-        with open(metadata_path) as f:
-            metadata = json.load(f)
-
-        return {
-            'page': metadata.get('lastOpenedPage', 0),
-            'last_opened': metadata.get('lastOpened', '0')
-        }
-    except:
-        return None
-
-
 def get_all_documents_with_progress(folder_uuid=None):
     """
     Get documents from reMarkable with their reading progress.
@@ -518,7 +498,7 @@ def get_all_documents_with_progress(folder_uuid=None):
                     with open(content_path) as f:
                         content = json.load(f)
                     total_pages = content.get('pageCount', 0)
-                except:
+                except Exception:
                     pass
 
             # Calculate progress as 0-100 percentage (compatible with Reading Goal)
@@ -532,7 +512,7 @@ def get_all_documents_with_progress(folder_uuid=None):
                 try:
                     from datetime import datetime, timezone
                     last_read = datetime.fromtimestamp(int(last_opened_ms) / 1000, tz=timezone.utc)
-                except:
+                except Exception:
                     pass
 
             documents.append({

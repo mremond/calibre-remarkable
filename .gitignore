@@ -34,3 +34,5 @@ build/
 *.tmp
 *.temp
 *.log
+.pytest_cache/
+.ruff_cache/
