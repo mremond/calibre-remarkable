@@ -8,6 +8,7 @@ conflicts. The outer function runs in a ThreadedJob for progress reporting.
 """
 
 import os
+import re
 import shutil
 import tempfile
 
@@ -116,6 +117,15 @@ blockquote, .quote, .epigraph, .pullquote {{
         if footer_template:
             recommendations.append(('pdf_footer_template', footer_template, HIGH))
 
+        if has_dark_page_background(epub_path, log):
+            log('reMarkable Sync: the book sets a dark page background; '
+                'removing its colors so the PDF has black text on white pages')
+            # Without the book's colors, calibre's defaults give black text on a
+            # white page. `background` is listed because calibre before 9.21
+            # keeps the color of the background shorthand when only
+            # background-color is filtered.
+            recommendations.append(('filter_css', 'color,background-color,background', HIGH))
+
         plumber.merge_ui_recommendations(recommendations)
         plumber.run()
 
@@ -130,6 +140,107 @@ blockquote, .quote, .epigraph, .pullquote {{
     except Exception as e:
         import traceback
         return {'success': False, 'pdf_path': None, 'error': traceback.format_exc()}
+
+
+# Below this relative luminance, white text has more contrast than black text
+# (the two WCAG contrast ratios are equal at about 0.179), so the color is dark.
+_DARK_LUMINANCE = 0.179
+
+
+def _parse_css_color(text):
+    """Return (red, green, blue, alpha) for a CSS color, with red, green and blue
+    from 0 to 255 and alpha from 0 to 1, or None if *text* is not a color."""
+    text = text.strip().lower()
+    if text.startswith('#'):
+        digits = text[1:]
+        if len(digits) in (3, 4):
+            digits = ''.join(c * 2 for c in digits)
+        if len(digits) not in (6, 8):
+            return None
+        try:
+            values = [int(digits[i:i + 2], 16) for i in range(0, len(digits), 2)]
+        except ValueError:
+            return None
+        alpha = values[3] / 255 if len(values) == 4 else 1.0
+        return values[0], values[1], values[2], alpha
+    match = re.fullmatch(r'rgba?\((.*)\)', text)
+    if match:
+        parts = [p for p in re.split(r'[\s,/]+', match.group(1)) if p]
+        if len(parts) not in (3, 4):
+            return None
+        try:
+            rgb = [float(p[:-1]) * 2.55 if p.endswith('%') else float(p) for p in parts[:3]]
+            alpha = 1.0
+            if len(parts) == 4:
+                alpha = float(parts[3][:-1]) / 100 if parts[3].endswith('%') else float(parts[3])
+        except ValueError:
+            return None
+        return rgb[0], rgb[1], rgb[2], alpha
+    if not re.fullmatch(r'[a-z]+', text):
+        return None
+    from PyQt5.QtGui import QColor
+    color = QColor(text)
+    if not color.isValid():
+        return None
+    return color.red(), color.green(), color.blue(), color.alpha() / 255
+
+
+def _is_dark(red, green, blue, alpha):
+    """Whether the color, painted over a white page, is dark."""
+    def linear(channel):
+        value = (channel * alpha + 255 * (1 - alpha)) / 255
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+    luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    return luminance < _DARK_LUMINANCE
+
+
+def _value_texts(value):
+    """The CSS text of each part of a value from calibre's resolve_styles()."""
+    if value is None:
+        return []
+    # calibre 9.20 renamed cssText to css_text. Both give a string for a
+    # one-part value and a tuple of strings otherwise.
+    text = getattr(value, 'css_text', None)
+    if text is None:
+        text = getattr(value, 'cssText', None)
+    if isinstance(text, str):
+        return [text]
+    return [t for t in (text or ()) if isinstance(t, str)]
+
+
+def has_dark_page_background(epub_path, log):
+    """
+    Whether the EPUB's styles give the <html> or <body> element of any of its
+    documents a dark background color, as books styled for reading in dark
+    mode do.
+
+    Checks the `background` shorthand too: calibre does not split it into
+    background-color. On any failure the book is treated as having light pages,
+    so its conversion stays as it was.
+    """
+    try:
+        from calibre.ebooks.oeb.base import XHTML
+        from calibre.ebooks.oeb.polish.cascade import resolve_styles
+        from calibre.ebooks.oeb.polish.container import get_container
+
+        container = get_container(epub_path)
+        for name, _ in container.spine_names:
+            root = container.parsed(name)
+            resolve_property = resolve_styles(container, name)[0]
+            for elem in (root, root.find(XHTML('body'))):
+                if elem is None:
+                    continue
+                for prop in ('background-color', 'background'):
+                    for text in _value_texts(resolve_property(elem, prop)):
+                        color = _parse_css_color(text)
+                        if color is not None and _is_dark(*color):
+                            return True
+        return False
+    except Exception:
+        import traceback
+        log('reMarkable Sync: could not check the page background color:\n%s'
+            % traceback.format_exc())
+        return False
 
 
 def _rasterize_svg_cover(svg_data, target_width):

@@ -206,6 +206,7 @@ When sending EPUB files, the plugin converts them to PDF optimized for reMarkabl
 - **Typography**: Configurable font family, size, and line height
 - **Margins**: Configurable for comfortable reading
 - **Full-bleed cover**: The cover image is extracted and added as the first page without margins, scaled to fit the page width and top-aligned. Any padding at the bottom uses the dominant color from the cover's edge for a seamless appearance.
+- **White pages for dark-mode books**: When a book's styles give its pages a dark background (light text on black), its text and background colors are dropped, so the PDF has black text on white pages like other books. Books with light pages keep their colors.
 
 <p align="center">
   <img src="images/screenshots/device.jpg" alt="A converted book displayed on a reMarkable Paper Pro Move" width="600">
