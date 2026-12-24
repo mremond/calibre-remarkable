@@ -21,7 +21,9 @@ EPUB = os.path.join(HERE, '..', 'fixtures', 'time-machine-excerpt.epub')
 # The plugin's defaults for margins, in points; see ConfigWidget.
 MARGINS = dict(margin_left=15, margin_right=15, margin_top=45, margin_bottom=35)
 BODY_PT_AT_24_PX = 18.0  # 24 px at 96 px per inch is 18 pt
-TOLERANCE_PT = 0.6
+# Calibre 6.19 renders 24 px as 17.4 pt, 3% under the 18.0 pt of 9.21; a margin of
+# 1 pt keeps that floor green and still fails on the 12 pt of the calibre 9.20 bug.
+TOLERANCE_PT = 1.0
 HEADING_RATIO = 1.4  # headings measured 30 pt against 18 pt body on calibre 9.7
 DROP_CAP_RATIO = 2.5  # drop caps measured 54 pt
 
