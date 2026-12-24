@@ -17,7 +17,7 @@ class ReMarkableSync(InterfaceActionBase):
     supported_platforms = ['osx', 'windows', 'linux']
     author = 'Mickaël Rémond'
     version = (1, 1, 0)
-    minimum_calibre_version = (6, 18, 0)
+    minimum_calibre_version = (6, 19, 0)
     
     actual_plugin = 'calibre_plugins.remarkable_sync.ui:ReMarkableSyncAction'
     
