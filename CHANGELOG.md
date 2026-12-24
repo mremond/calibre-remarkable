@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-24
+
 ### Added
 
 - An optional document name template setting (for example `{authors} - {title}`)
@@ -92,5 +94,6 @@ and syncs reading positions back to Calibre.
 
 [1.0.0]: https://github.com/mremond/calibre-remarkable/releases/tag/v1.0.0
 
-[Unreleased]: https://github.com/mremond/calibre-remarkable/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/mremond/calibre-remarkable/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/mremond/calibre-remarkable/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/mremond/calibre-remarkable/compare/v1.0.0...v1.1.0
