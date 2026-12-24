@@ -41,15 +41,6 @@ That means you need to:
 - [reMarkable desktop app](https://remarkable.com/desktop) installed and logged in (required — see above)
 - Python 3 (bundled with Calibre)
 
-### Optional (for PDF page counting)
-
-The plugin uses multiple fallback methods for PDF page detection. Install any of these for better reliability:
-
-- `poppler-utils` (provides `pdfinfo`) - recommended
-- `PyPDF2` Python library
-- `pikepdf` Python library
-- `qpdf` command-line tool
-
 ## Installation
 
 1. Go to the [latest release](https://github.com/mremond/calibre-remarkable/releases/latest)

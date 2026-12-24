@@ -24,6 +24,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - An SVG cover is again added as the first page of the PDF. Calibre's
   `raw_data()` returned it as text, so the cover page was skipped.
+- **Page count** of a sent PDF is read with calibre's own PDF library, so
+  it matches the document's pages (a 189-page PDF was recorded as 190). A
+  PDF whose pages cannot be counted now fails the send with a message
+  instead of guessing. The README no longer asks for `pdfinfo`, PyPDF2,
+  pikepdf or qpdf.
+- **Saving the reMarkable ID** in the UUID column is checked: the result
+  says how many books could not be saved, since they will never sync their
+  reading position.
+- **Restart message** says the reMarkable app was restarted only when it
+  was; otherwise it asks you to start it.
+- **Windows**: reMarkable.exe is started from its install folder (Program
+  Files, Program Files (x86), the registry entry, or the `remarkable_exe_path`
+  setting) instead of the data folder.
+- **Quitting the app** matches the process by exact name, asks the app to
+  quit on macOS, waits up to 15 seconds for it to exit and stops the send
+  with a message if it does not.
+- **Half documents**: files are written under temporary names and renamed
+  at the end, and removed when a step fails.
+- Both worker threads always finish the send (the progress dialog closes
+  and the app restarts), and a failed conversion removes its temporary
+  folder.
+- Errors that were swallowed silently now appear in calibre's debug log.
 
 ## [1.1.0] - 2026-12-24
 

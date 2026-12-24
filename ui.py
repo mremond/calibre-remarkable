@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
+import traceback
 from datetime import timezone
 
 from qt.core import (QMenu, QProgressDialog, Qt,
@@ -11,6 +12,11 @@ from calibre.gui2 import error_dialog, info_dialog
 
 from calibre_plugins.remarkable_sync.main import get_book_path
 from calibre_plugins.remarkable_sync.config import prefs
+
+
+def debug_log(message, with_traceback=False):
+    from calibre_plugins.remarkable_sync.remarkable import debug_log as log
+    log(message, with_traceback)
 
 
 class SendWorkerThread(QThread):
@@ -53,6 +59,18 @@ class SendWorkerThread(QThread):
     def run(self):
         from calibre_plugins.remarkable_sync.worker import process_single_book, check_existing_document
 
+        try:
+            self._process_books(process_single_book, check_existing_document)
+        except Exception:
+            debug_log('the send worker stopped on an error', True)
+            self.book_finished.emit(False, 'Unexpected error: ' + traceback.format_exc().strip().splitlines()[-1],
+                                    None, -1)
+        finally:
+            # The main thread restarts the desktop app and closes the progress
+            # dialog from all_done, so it must fire whatever happened above.
+            self.all_done.emit()
+
+    def _process_books(self, process_single_book, check_existing_document):
         for i, book in enumerate(self.books):
             if self._cancelled:
                 break
@@ -103,8 +121,6 @@ class SendWorkerThread(QThread):
             if self._cancelled:
                 break
 
-        self.all_done.emit()
-
 
 class ExportWorkerThread(QThread):
     """Worker thread for exporting books as PDF without blocking the UI."""
@@ -137,22 +153,26 @@ class ExportWorkerThread(QThread):
     def run(self):
         from calibre_plugins.remarkable_sync.worker import export_single_book
 
-        for i, book in enumerate(self.books):
-            if self._cancelled:
-                break
+        try:
+            for i, book in enumerate(self.books):
+                if self._cancelled:
+                    break
 
-            title = book['title']
-            self.progress_update.emit(i, f"Processing ({i+1}/{len(self.books)}): {title}")
+                title = book['title']
+                self.progress_update.emit(i, f"Processing ({i+1}/{len(self.books)}): {title}")
 
-            success, message, output_path = export_single_book(
-                book, self.output_dir, self.device_type, self.font_family,
-                self.font_size, self.line_height,
-                self.margin_left, self.margin_right, self.margin_top, self.margin_bottom,
-                self.footer_template, self.auto_convert,
-            )
-            self.book_finished.emit(success, message, output_path or '')
-
-        self.all_done.emit()
+                success, message, output_path = export_single_book(
+                    book, self.output_dir, self.device_type, self.font_family,
+                    self.font_size, self.line_height,
+                    self.margin_left, self.margin_right, self.margin_top, self.margin_bottom,
+                    self.footer_template, self.auto_convert,
+                )
+                self.book_finished.emit(success, message, output_path or '')
+        except Exception:
+            debug_log('the export worker stopped on an error', True)
+            self.book_finished.emit(False, 'Unexpected error: ' + traceback.format_exc().strip().splitlines()[-1], '')
+        finally:
+            self.all_done.emit()
 
 
 class ReMarkableSyncAction(InterfaceAction):
@@ -240,8 +260,13 @@ class ReMarkableSyncAction(InterfaceAction):
         # Stop the desktop app only after validation has passed; _on_all_done
         # restarts it unconditionally so cancels and errors don't leave it closed.
         self._app_was_running = is_remarkable_app_running()
-        if self._app_was_running:
-            stop_remarkable_app()
+        if self._app_was_running and not stop_remarkable_app():
+            self._app_was_running = False
+            return error_dialog(
+                self.gui, 'reMarkable App Still Running',
+                'The reMarkable desktop app did not quit within 15 seconds, so '
+                'nothing was sent. Quit the reMarkable app and try again.',
+                show=True)
 
         # Get settings
         folder_uuid = prefs.get('default_folder_uuid', '')
@@ -260,6 +285,7 @@ class ReMarkableSyncAction(InterfaceAction):
         self._success_count = 0
         self._error_count = 0
         self._skip_count = 0
+        self._uuid_save_failures = 0
         self._messages = []
 
         # Create progress dialog
@@ -305,7 +331,9 @@ class ReMarkableSyncAction(InterfaceAction):
                 try:
                     self._db.set_field(col_rm_uuid, {book_id: doc_uuid})
                 except Exception:
-                    pass
+                    self._uuid_save_failures += 1
+                    debug_log('could not save the reMarkable id of book %s in column %s'
+                              % (book_id, col_rm_uuid), True)
         else:
             self._error_count += 1
             self._messages.append(message)
@@ -335,6 +363,7 @@ class ReMarkableSyncAction(InterfaceAction):
     def _on_all_done(self):
         """Handle completion of all book processing."""
         from calibre_plugins.remarkable_sync.remarkable import start_remarkable_app
+        from calibre_plugins.remarkable_sync.worker import build_send_summary
 
         self._progress.setValue(self._progress.maximum())
         self._progress.close()
@@ -347,34 +376,18 @@ class ReMarkableSyncAction(InterfaceAction):
 
         # Always restart the desktop app if we stopped it, so cancels and
         # error-only runs don't leave the user without their app.
-        if app_was_running:
-            start_remarkable_app()
+        app_restarted = app_was_running and start_remarkable_app()
 
-        # Show results
-        if success_count > 0:
-            msg = f"Successfully sent {success_count} book(s) to reMarkable."
-
-            if app_was_running:
-                msg += "\n\nThe reMarkable app has been restarted to sync your books."
-            else:
-                msg += "\n\nStart the reMarkable desktop app to sync to your device."
-
-            if skip_count > 0:
-                msg += f"\n\nSkipped {skip_count} existing book(s)."
-
-            if error_count > 0:
-                msg += f"\n\nFailed to send {error_count} book(s):\n"
-                msg += "\n".join(messages[:5])
-
-            info_dialog(self.gui, 'Success', msg, show=True)
-        elif skip_count > 0 and error_count == 0:
-            info_dialog(self.gui, 'Skipped',
-                        f"Skipped {skip_count} existing book(s). No new books sent.",
-                        show=True)
-        elif error_count > 0:
-            error_dialog(self.gui, 'Error',
-                         "Failed to send book(s):\n" + "\n".join(messages[:5]),
-                         show=True)
+        summary = build_send_summary(
+            success_count, skip_count, error_count, messages,
+            app_was_running, app_restarted, self._uuid_save_failures)
+        if summary is None:
+            return
+        is_error, title, text = summary
+        if is_error:
+            error_dialog(self.gui, title, text, show=True)
+        else:
+            info_dialog(self.gui, title, text, show=True)
 
     def sync_positions(self):
         """Sync reading positions from reMarkable to Calibre custom columns"""
