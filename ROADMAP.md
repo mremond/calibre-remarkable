@@ -14,8 +14,10 @@
 - [x] Reading Goal plugin compatibility (0-100 scale for progress, shareable columns)
 - [x] Document naming convention: "Series-Number Title - Author"
 - [x] Full-bleed cover pages for EPUB conversion (top-aligned, dominant color padding)
+- [x] Optional, experimental cloud destination: send through the reMarkable cloud with rmapi
 
 ## TODO
+- [ ] Read reading positions from the reMarkable cloud (cloud destination)
 - [ ] Make the UUID column optional but recommended. If it does not exist, it will fallback to sync based on file name but will be less accurate.
 - [ ] Investigate running conversion as background task (ThreadedJob) without Qt crash
 - [ ] I18N

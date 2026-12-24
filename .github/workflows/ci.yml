@@ -41,9 +41,37 @@ jobs:
         run: |
           # Calibre loads a plugin zip only if the plugin files sit at its top level.
           listing=$(unzip -Z1 remarkable_sync-*.zip)
-          for f in __init__.py ui.py worker.py convert.py desktop.py app.py util.py config.py plugin-import-name-remarkable_sync.txt; do
+          for f in __init__.py ui.py worker.py convert.py desktop.py app.py cloud.py cloud_ui.py rmapi_install.py util.py config.py plugin-import-name-remarkable_sync.txt; do
             if ! printf '%s\n' "$listing" | grep -qx "$f"; then
               echo "::error::$f is not at the top level of the zip"
               exit 1
             fi
           done
+
+  cloud-integration:
+    # Runs the cloud destination with a real rmapi against a real rmfakecloud on
+    # 127.0.0.1. RMAPI_HOST (set by the test) sends every rmapi request there, so
+    # nothing reaches reMarkable's servers. rmapi itself is installed by the
+    # plugin's installer, which checks its pinned SHA-256.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install tools
+        run: python -m pip install pytest
+
+      - name: Download rmfakecloud v0.0.34
+        run: |
+          curl -fsSL -o rmfakecloud https://github.com/ddvk/rmfakecloud/releases/download/v0.0.34/rmfakecloud-x64
+          echo "e32879291d9e50bd9017a8396c617c02dadf5c9fc9fea4b3c9a5a76ba3f5a865  rmfakecloud" | sha256sum -c -
+          chmod +x rmfakecloud
+
+      - name: Integration test
+        env:
+          RMFAKECLOUD_BIN: ${{ github.workspace }}/rmfakecloud
+        run: python -m pytest tests/integration -v -rs

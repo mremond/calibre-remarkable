@@ -110,6 +110,36 @@ def _send_book(runner, index, book, folder_uuid, settings):
                                update_existing=update_existing, existing_uuid=existing_uuid)
 
 
+def _send_book_cloud(runner, index, book, folder_path, settings, client):
+    """Send one book to the reMarkable cloud. When it is already there, the main thread decides.
+
+    Returns (success, message, doc_uuid), or None when the run is cancelled.
+    """
+    from calibre_plugins.remarkable_sync.cloud import CloudError
+    from calibre_plugins.remarkable_sync.worker import process_single_book_cloud
+
+    title = book['title']
+    total = len(runner.books)
+    runner.progress_update.emit(index, f"Checking ({index+1}/{total}): {title}")
+    try:
+        existing_doc = client.find_document(title, folder_path)
+    except CloudError as e:
+        return (False, f'{title}: {e}', None)
+
+    update_existing = False
+    if existing_doc:
+        reply = runner.ask_existing_reply(index, title, existing_doc)
+        if reply == 'cancel':
+            return None
+        if reply == 'skip':
+            return (False, 'skipped', None)
+        update_existing = True
+
+    runner.progress_update.emit(index, f"Processing ({index+1}/{total}): {title}")
+    return process_single_book_cloud(book, folder_path, settings, client,
+                                     update_existing=update_existing)
+
+
 def _export_book(runner, index, book, output_dir, settings):
     """Export one book as a PDF into output_dir. Returns (success, message, path)."""
     from calibre_plugins.remarkable_sync.worker import export_single_book
@@ -136,6 +166,9 @@ class ReMarkableSyncAction(InterfaceAction):
     name = 'reMarkable Sync'
     action_spec = ('reMarkable Sync', None, 'Send books to reMarkable tablet', None)
     action_type = 'current'
+
+    # Where the run in progress sends to; set by each send, read by _on_all_done.
+    _destination = 'desktop'
 
     def genesis(self):
         # Load plugin icon
@@ -188,6 +221,9 @@ class ReMarkableSyncAction(InterfaceAction):
 
     def send_to_remarkable(self):
         """Send selected books to reMarkable"""
+        if prefs['destination'] == 'cloud':
+            return self._send_to_cloud()
+
         from calibre_plugins.remarkable_sync.app import (
             check_remarkable_app_installed, is_remarkable_app_running,
             stop_remarkable_app
@@ -198,24 +234,13 @@ class ReMarkableSyncAction(InterfaceAction):
         if not is_installed:
             return error_dialog(self.gui, 'reMarkable App Not Found', message, show=True)
 
-        # Get selected book IDs
-        ids = self.gui.library_view.get_selected_ids()
-
-        if not ids:
-            return error_dialog(self.gui, 'No selection',
-                                'No books selected', show=True)
-
-        # Get the database
-        self._db = self.gui.current_db.new_api
-
-        books = self._collect_books(ids)
-
+        books = self._selected_books()
         if not books:
-            return error_dialog(self.gui, 'No valid books',
-                                'No books with PDF or EPUB format found', show=True)
+            return
 
         # Stop the desktop app only after validation has passed; _on_all_done
         # restarts it unconditionally so cancels and errors don't leave it closed.
+        self._destination = 'desktop'
         self._app_was_running = is_remarkable_app_running()
         if self._app_was_running and not stop_remarkable_app():
             self._app_was_running = False
@@ -231,6 +256,44 @@ class ReMarkableSyncAction(InterfaceAction):
             books, lambda runner, i, book: _send_book(runner, i, book, folder_uuid, settings),
             'send', 'Sending books to reMarkable...',
             self._on_send_book_finished, self._on_all_done)
+
+    def _send_to_cloud(self):
+        """Send selected books to the reMarkable cloud with rmapi."""
+        from calibre_plugins.remarkable_sync import cloud
+
+        try:
+            client = cloud.make_client(prefs['rmapi_path'])
+        except cloud.CloudError as e:
+            return error_dialog(self.gui, 'reMarkable Cloud', str(e), show=True)
+
+        books = self._selected_books()
+        if not books:
+            return
+
+        self._destination = 'cloud'
+        self._app_was_running = False
+        folder_path = prefs['cloud_folder']
+        settings = conversion_settings()
+        self._start_run(
+            books, lambda runner, i, book: _send_book_cloud(
+                runner, i, book, folder_path, settings, client),
+            'send', 'Sending books to the reMarkable cloud...',
+            self._on_send_book_finished, self._on_all_done)
+
+    def _selected_books(self):
+        """The books to send for the selection, or None after telling the user why not."""
+        ids = self.gui.library_view.get_selected_ids()
+        if not ids:
+            error_dialog(self.gui, 'No selection', 'No books selected', show=True)
+            return None
+
+        self._db = self.gui.current_db.new_api
+        books = self._collect_books(ids)
+        if not books:
+            error_dialog(self.gui, 'No valid books',
+                         'No books with PDF or EPUB format found', show=True)
+            return None
+        return books
 
     def _start_run(self, books, job, what, label, on_book_finished, on_done):
         """Open the progress dialog and start a BookRunner over *books*."""
@@ -326,7 +389,8 @@ class ReMarkableSyncAction(InterfaceAction):
 
         summary = build_send_summary(
             success_count, skip_count, error_count, messages,
-            app_was_running, app_restarted, self._uuid_save_failures)
+            app_was_running, app_restarted, self._uuid_save_failures,
+            destination=self._destination)
         if summary is None:
             return
         is_error, title, text = summary
@@ -338,6 +402,13 @@ class ReMarkableSyncAction(InterfaceAction):
     def sync_positions(self):
         """Sync reading positions from reMarkable to Calibre custom columns"""
         from calibre_plugins.remarkable_sync.desktop import get_all_documents_with_progress
+
+        if prefs['destination'] == 'cloud':
+            return info_dialog(
+                self.gui, 'Not Available for the Cloud Yet',
+                'Reading positions are only read from the reMarkable desktop app for now. '
+                'Switch the destination to the desktop app in the settings to sync them.',
+                show=True)
 
         # UUID column is required for sync
         col_rm_uuid = prefs['col_rm_uuid']

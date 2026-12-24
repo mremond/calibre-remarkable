@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Cloud reMarkable (experimental)** destination: books can be sent through
+  the reMarkable cloud with rmapi v0.0.35 instead of the desktop app. The
+  plugin downloads rmapi from its GitHub release and checks a pinned SHA-256
+  (or uses the rmapi you point it to), pairs with the 8-character code from
+  the connect page, keeps its connection in a private file of its own, and has
+  a Dissociate button. Books go to the chosen cloud folder, missing folders are
+  created, the document id is saved in the UUID column, and an existing
+  document is replaced with `put --content-only` so annotations stay. Nothing
+  is ever deleted. Failures have their own messages. The desktop app stays the
+  default destination and does not change. See the README for risks and the
+  AGPL-3.0 license of rmapi.
+- A CI job runs the cloud destination with a real rmapi against rmfakecloud
+  v0.0.34 on 127.0.0.1; it never contacts reMarkable's servers.
+
 ### Fixed
 
 - **Page count** of a sent PDF is read with calibre's own PDF library, so

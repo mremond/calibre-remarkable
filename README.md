@@ -14,6 +14,8 @@ A Calibre plugin for synchronizing e-books with reMarkable tablets (Paper Pro Mo
 - Device-specific page sizes (reMarkable 2, Paper Pro, Paper Pro Move)
 - Full-bleed cover pages (no margins, optimized for e-ink display)
 - Select destination folder on reMarkable
+- Optional, experimental: send through the reMarkable cloud instead of the desktop app
+  (see [Cloud reMarkable (experimental)](#cloud-remarkable-experimental))
 - Sync reading positions back to Calibre (progress, page, last read)
 - Document naming: "Series-Number Title - Author" for easy organization
 
@@ -23,9 +25,12 @@ A Calibre plugin for synchronizing e-books with reMarkable tablets (Paper Pro Mo
 
 ## How syncing works
 
-This plugin does **not** talk to the reMarkable cloud or to the tablet
-directly. It writes books into the local storage of the **reMarkable
-desktop app**, which then uploads them to your tablet on its next sync.
+By default this plugin does **not** talk to the reMarkable cloud or to the
+tablet directly. It writes books into the local storage of the **reMarkable
+desktop app**, which then uploads them to your tablet on its next sync. An
+optional [cloud destination](#cloud-remarkable-experimental) sends books
+through the reMarkable cloud instead; the desktop app stays the default and is
+unchanged.
 
 That means you need to:
 
@@ -79,6 +84,9 @@ remarkable-sync/
 ├── convert.py       # EPUB to PDF conversion and cover page (runs in its own process)
 ├── desktop.py       # reMarkable desktop app's document files
 ├── app.py           # Finds, quits and starts the reMarkable desktop app
+├── cloud.py         # The reMarkable cloud, through rmapi (pairing, folders, send)
+├── rmapi_install.py # Downloads rmapi and checks its pinned SHA-256
+├── cloud_ui.py      # Cloud part of the settings dialog
 ├── util.py          # Debug log and temporary folder helpers
 ├── config.py        # Settings UI, preferences and conversion settings
 ├── images/          # Plugin icons
@@ -137,6 +145,15 @@ python -m pytest
 ```
 
 The same checks run on every pull request.
+
+The cloud destination also has an integration test in `tests/integration/`. It
+needs a Linux or macOS computer and an `rmfakecloud` v0.0.34 program: set
+`RMFAKECLOUD_BIN` to it and run `python -m pytest tests/integration`. The test
+installs rmapi v0.0.35 with the plugin's own installer and runs it against
+rmfakecloud on `127.0.0.1` (`RMAPI_HOST`, `HASH_SCHEMA_VERSION=4`), so nothing
+reaches reMarkable's servers. Without `RMFAKECLOUD_BIN` it is skipped; the *CI*
+workflow runs it in its own job. `RMAPI_BASE_URL` points the installer at a
+folder of release archives (a `file://` URL works) instead of GitHub.
 
 A separate workflow, *Calibre watch*, installs calibre on Linux every week (and
 on pull requests that touch `convert.py`, `util.py` or `config.py`) and converts
@@ -274,6 +291,81 @@ For each book, it creates:
 - `{uuid}.thumbnails/` - Thumbnail images
 
 After sending books, restart the reMarkable desktop app to trigger sync to the tablet.
+
+## Cloud reMarkable (experimental)
+
+The destination setting in **Settings** can be changed from **reMarkable
+desktop app** (the default) to **reMarkable Cloud (experimental)**. Books are
+then uploaded straight to your reMarkable account: no desktop app, no restart,
+and it can work where reMarkable offers no desktop app, such as Linux. So far
+it has been exercised on macOS (Apple silicon) and Linux (x86-64, in CI); the
+other pinned downloads are untested. The desktop app destination is unchanged and stays the fallback.
+
+The plugin does this by running [rmapi](https://github.com/ddvk/rmapi) (the ddvk
+fork, v0.0.35) as a separate program.
+
+### Setting up
+
+1. In **Settings → reMarkable Cloud (experimental)**, click **Install rmapi
+   v0.0.35**. The plugin downloads the archive for your platform from the rmapi
+   release page on GitHub and compares its SHA-256 with the one pinned in the
+   plugin. A download with another SHA-256 is thrown away, and the installed
+   program is checked again before every run. The program is stored in Calibre's
+   configuration folder (`plugins/remarkable_sync_cloud`).
+   If you prefer, install rmapi yourself and enter its path in the settings. The
+   plugin does not check a program you provide.
+2. Click **Open the connect page** (`https://my.remarkable.com/device/browser/connect`),
+   sign in, and copy the 8-character code.
+3. Enter the code in the settings and click **Pair**. The code is handed to rmapi
+   on its standard input; it is not passed as an argument or in the environment.
+4. Click **Refresh Folders** and choose the folder for new books. Missing
+   folders of a path are created when you send.
+
+The connection is kept in a file of its own (`rmapi.conf`, mode 600) in the
+plugin's folder inside Calibre's configuration folder. The plugin never reads or
+writes the `rmapi` file in your home folder.
+
+### Dissociating
+
+**Dissociate** deletes the plugin's connection file. The device that rmapi
+registered stays in your account until you remove it at
+`my.remarkable.com`, under your connected devices.
+
+### Sending
+
+**Send to reMarkable** uploads each book as a PDF (EPUBs are converted first) to the
+chosen folder. The document id that rmapi reports is saved in the UUID column.
+If a document with the same name is already in the folder, the plugin asks;
+**Update** replaces its PDF with `put --content-only`, which keeps its id,
+annotations and reading position. The plugin only adds folders and documents,
+and replaces the PDF of a document you agree to update: it never uses
+`--force` and never deletes anything.
+
+Failures are reported per book and counted: rmapi missing, a program that does
+not match the pinned SHA-256, an expired or removed pairing, a refused or
+rate-limited (HTTP 429) request, and no network each have their own message.
+
+Sync Reading Positions is not available with the cloud destination yet: it asks you
+to switch back to the desktop app destination until positions are read from the cloud.
+
+### Risks
+
+- reMarkable publishes no API for this. The protocol changed several times since
+  2021, and rmapi followed each change. When it changes again, cloud sends can
+  fail until a new plugin version pins a newer rmapi; the desktop app
+  destination keeps working.
+- The pairing token is not limited in scope: whoever holds the connection file
+  can reach your whole reMarkable library. Keep the folder private, and remove
+  the device at `my.remarkable.com` if the computer is lost.
+- reMarkable does not say whether unofficial clients are allowed by its terms;
+  use this at your own risk.
+
+### License of rmapi
+
+rmapi is licensed under the AGPL-3.0. The plugin (GPL-3.0) does not include,
+modify or link it: it downloads the unmodified program from the rmapi release
+page and runs it as a separate program. Its source is at
+<https://github.com/ddvk/rmapi>.
 
 ## Packaging for Distribution
 

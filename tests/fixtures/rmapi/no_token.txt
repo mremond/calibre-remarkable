@@ -1,0 +1,2 @@
+ERROR: 2026/12/24 16:57:52 auth.go:30: missing token, not asking, aborting
+rc=1

@@ -1,0 +1,79 @@
+[
+  {
+    "id": "",
+    "name": "/",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "",
+    "tags": null
+  },
+  {
+    "id": "43bf32f4-e557-427c-b751-2ecafb574953",
+    "name": "Mes Livres",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T15:58:23Z",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "",
+    "tags": []
+  },
+  {
+    "id": "trash",
+    "name": "trash",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "",
+    "tags": null
+  },
+  {
+    "id": "287e4640-e9e7-4da0-9b41-aacca4362e24",
+    "name": "Archive",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T15:58:23Z",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "92b86935-3c28-4960-8e09-ace44aa4dfe4",
+    "tags": []
+  },
+  {
+    "id": "00881d13-c117-4911-8e49-b72872053006",
+    "name": "Livres",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T15:58:00Z",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "",
+    "tags": []
+  },
+  {
+    "id": "0c255b96-bf7a-41c9-b586-1d09ed3ed459",
+    "name": "Science-fiction",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T15:58:00Z",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "00881d13-c117-4911-8e49-b72872053006",
+    "tags": []
+  },
+  {
+    "id": "27bbe29f-59c7-4122-94bd-605ddde9e639",
+    "name": "Wells-1 La Machine à explorer le temps - H. G. Wells",
+    "type": "DocumentType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T15:58:05Z",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "0c255b96-bf7a-41c9-b586-1d09ed3ed459",
+    "tags": []
+  }
+]

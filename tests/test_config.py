@@ -27,7 +27,7 @@ class FakePrefs(dict):
 def config_module(monkeypatch):
     qt = types.ModuleType('qt.core')
     for name in ('QWidget', 'QVBoxLayout', 'QHBoxLayout', 'QLabel', 'QComboBox', 'QCheckBox',
-                 'QSpinBox', 'QGroupBox', 'QPushButton', 'QFontDatabase', 'QLineEdit'):
+                 'QSpinBox', 'QGroupBox', 'QPushButton', 'QFontDatabase', 'QLineEdit', 'QScrollArea'):
         setattr(qt, name, type(name, (), {}))
     calibre_config = types.ModuleType('calibre.utils.config')
     calibre_config.JSONConfig = lambda name: FakePrefs()
@@ -70,3 +70,12 @@ class TestConversionSettings:
         assert settings['font_size'] == 17.0
         assert settings['margin_left'] == 20
         assert settings['margin_right'] == config_module.prefs.defaults['pdf_margin_right']
+
+
+class TestDestinationDefaults:
+    """Intent: the desktop app stays the default destination; the cloud settings start empty."""
+
+    def test_unsaved_settings_send_to_the_desktop_app(self, config_module):
+        assert config_module.prefs['destination'] == 'desktop'
+        assert config_module.prefs['rmapi_path'] == ''
+        assert config_module.prefs['cloud_folder'] == '/'

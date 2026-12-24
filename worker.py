@@ -15,12 +15,46 @@ from calibre_plugins.remarkable_sync import desktop
 from calibre_plugins.remarkable_sync.util import remove_dir
 
 
+def _pdf_for_book(book, settings):
+    """The PDF to send for a book: the PDF itself, or an EPUB converted in a
+    separate process by fork_job (see convert.py).
+
+    Returns (pdf_path, temp_dir, error). *temp_dir* holds a converted PDF and
+    is the caller's to remove; *error* is the message of a failure, else None.
+    """
+    title = book['title']
+    fmt = book['format']
+    path = book['path']
+
+    if fmt == 'PDF':
+        return (path, None, None)
+    if fmt == 'EPUB':
+        if not settings['auto_convert']:
+            return (None, None, f'{title}: EPUB auto-conversion disabled')
+
+        from calibre.utils.ipc.simple_worker import fork_job
+        result = fork_job(
+            'calibre_plugins.remarkable_sync.convert',
+            'convert_epub_to_pdf',
+            args=(path, title, settings),
+            timeout=600
+        )
+
+        if result.get('result'):
+            data = result['result']
+            if data['success']:
+                pdf_path = data['pdf_path']
+                return (pdf_path, os.path.dirname(pdf_path), None)
+            return (None, None, f'{title}: Conversion failed - {data.get("error", "Unknown error")}')
+        return (None, None, f'{title}: Conversion worker failed')
+    return (None, None, f'{title}: Unsupported format {fmt}')
+
+
 def process_single_book(book, folder_uuid, settings, update_existing=False, existing_uuid=None):
     """
-    Process a single book: convert if needed and send to reMarkable.
+    Process a single book: convert if needed and send to the reMarkable desktop app.
 
-    Called from a BookRunner thread, once per book. An EPUB is converted in a
-    separate process by fork_job (see convert.py).
+    Called from a BookRunner thread, once per book.
 
     Args:
         book: Dict with 'book_id', 'title', 'author', 'format', 'path'
@@ -32,40 +66,14 @@ def process_single_book(book, folder_uuid, settings, update_existing=False, exis
     Returns:
         tuple: (success, message, doc_uuid) - doc_uuid is None on failure or when updating
     """
-    from calibre.utils.ipc.simple_worker import fork_job
-
     title = book['title']
     author = book['author']
-    fmt = book['format']
-    path = book['path']
-
-    pdf_path = None
     temp_dir = None
 
     try:
-        if fmt == 'PDF':
-            pdf_path = path
-        elif fmt == 'EPUB':
-            if not settings['auto_convert']:
-                return (False, f'{title}: EPUB auto-conversion disabled', None)
-
-            # Run conversion in separate process via fork_job
-            result = fork_job(
-                'calibre_plugins.remarkable_sync.convert',
-                'convert_epub_to_pdf',
-                args=(path, title, settings),
-                timeout=600
-            )
-
-            if result.get('result'):
-                data = result['result']
-                if data['success']:
-                    pdf_path = data['pdf_path']
-                    temp_dir = os.path.dirname(pdf_path)
-                else:
-                    return (False, f'{title}: Conversion failed - {data.get("error", "Unknown error")}', None)
-            else:
-                return (False, f'{title}: Conversion worker failed', None)
+        pdf_path, temp_dir, error = _pdf_for_book(book, settings)
+        if error:
+            return (False, error, None)
 
         # Send to reMarkable (update or create new)
         if update_existing and existing_uuid:
@@ -88,6 +96,32 @@ def process_single_book(book, folder_uuid, settings, update_existing=False, exis
 
     finally:
         # Clean up temp conversion files
+        remove_dir(temp_dir)
+
+
+def process_single_book_cloud(book, folder_path, settings, client, update_existing=False):
+    """Convert a book if needed and send it to the reMarkable cloud with rmapi.
+
+    Called from a BookRunner thread, once per book. With *update_existing* the
+    PDF of the document already in the cloud is replaced and its annotations
+    are kept; nothing is ever deleted.
+
+    Returns:
+        tuple: (success, message, doc_uuid) - doc_uuid is None on failure
+    """
+    title = book['title']
+    temp_dir = None
+
+    try:
+        pdf_path, temp_dir, error = _pdf_for_book(book, settings)
+        if error:
+            return (False, error, None)
+        uuid = client.send_document(pdf_path, title, folder_path, replace=update_existing)
+        return (True, f"Updated '{title}'" if update_existing
+                else f"Successfully sent '{title}' to the reMarkable cloud", uuid)
+    except Exception as e:
+        return (False, f'{title}: {str(e)}', None)
+    finally:
         remove_dir(temp_dir)
 
 
@@ -209,8 +243,12 @@ _NOT_RESTARTED = ("The reMarkable app was closed to add your books and could "
 
 
 def build_send_summary(success_count, skip_count, error_count, messages,
-                       app_was_running, app_restarted, uuid_save_failures):
+                       app_was_running, app_restarted, uuid_save_failures,
+                       destination='desktop'):
     """Text for the result dialog of a send.
+
+    With destination 'cloud' the books went to the reMarkable cloud: the
+    desktop app is not involved, so no sentence is about starting it.
 
     Returns (is_error, title, text), or None when there is nothing to show.
     *app_restarted* is whether start_remarkable_app reported success; the app
@@ -220,14 +258,17 @@ def build_send_summary(success_count, skip_count, error_count, messages,
     not_restarted = app_was_running and not app_restarted
 
     if success_count > 0:
-        msg = f"Successfully sent {success_count} book(s) to reMarkable."
-
-        if app_was_running and app_restarted:
-            msg += "\n\nThe reMarkable app has been restarted to sync your books."
-        elif not_restarted:
-            msg += "\n\n" + _NOT_RESTARTED
+        if destination == 'cloud':
+            msg = f"Successfully sent {success_count} book(s) to the reMarkable cloud."
+            msg += "\n\nThey appear on your tablet the next time it syncs."
         else:
-            msg += "\n\nStart the reMarkable desktop app to sync to your device."
+            msg = f"Successfully sent {success_count} book(s) to reMarkable."
+            if app_was_running and app_restarted:
+                msg += "\n\nThe reMarkable app has been restarted to sync your books."
+            elif not_restarted:
+                msg += "\n\n" + _NOT_RESTARTED
+            else:
+                msg += "\n\nStart the reMarkable desktop app to sync to your device."
 
         if uuid_save_failures > 0:
             msg += (f"\n\nCould not save the reMarkable ID in the UUID column for "
