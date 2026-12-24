@@ -7,23 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.1.1] - 2026-12-24
-
-### Added
-
-- An optional document name template setting (for example `{authors} - {title}`)
-  to name documents on the reMarkable. Empty keeps the current naming. Based on
-  the idea in pull request #5 by @ozspeed.
-
-### Changed
-
-- The plugin imports Qt from Calibre's `qt.core` module and uses scoped Qt
-  enum names instead of Calibre's PyQt5 compatibility alias.
-
 ### Fixed
 
-- An SVG cover is again added as the first page of the PDF. Calibre's
-  `raw_data()` returned it as text, so the cover page was skipped.
 - **Page count** of a sent PDF is read with calibre's own PDF library, so
   it matches the document's pages (a 189-page PDF was recorded as 190). A
   PDF whose pages cannot be counted now fails the send with a message
@@ -46,6 +31,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the app restarts), and a failed conversion removes its temporary
   folder.
 - Errors that were swallowed silently now appear in calibre's debug log.
+
+## [1.1.1] - 2026-12-24
+
+### Added
+
+- An optional document name template setting (for example `{authors} - {title}`)
+  to name documents on the reMarkable. Empty keeps the current naming. Based on
+  the idea in pull request #5 by @ozspeed.
+
+### Changed
+
+- The plugin imports Qt from Calibre's `qt.core` module and uses scoped Qt
+  enum names instead of Calibre's PyQt5 compatibility alias.
+
+### Fixed
+
+- An SVG cover is again added as the first page of the PDF. Calibre's
+  `raw_data()` returned it as text, so the cover page was skipped.
 
 ## [1.1.0] - 2026-12-24
 

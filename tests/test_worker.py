@@ -103,6 +103,8 @@ class TestChooseDocumentName:
             '{authors}', {'title': 'T', 'authors': ' '}, 'Dune', 'Frank Herbert', None, 1.0,
             formatter=_Formatter()) == 'Dune - Frank Herbert'
 
+
+
 class TestConversionFailureCleanup:
     """Intent: convert_epub_to_pdf removes its temporary folder when conversion fails."""
 
