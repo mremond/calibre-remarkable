@@ -1,6 +1,6 @@
 name: Calibre watch
 
-# Converts a small book with the plugin's worker on the newest calibre and on the
+# Converts a small book with the plugin's conversion on the newest calibre and on the
 # oldest one the plugin declares, so a calibre release that changes the PDF
 # output (as calibre 9.20 did with font sizes) fails here within a week.
 
@@ -10,7 +10,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - worker.py
+      - convert.py
+      - util.py
       - config.py
       - tests/calibre/**
       - tests/fixtures/**

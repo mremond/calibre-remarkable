@@ -1,15 +1,15 @@
 """Fixtures for testing the plugin without calibre.
 
-The plugin folder is not an importable package (its import name only exists
-inside calibre), so modules are loaded by file path. remarkable.py and
-worker.py import only the standard library at top level and need no stub.
+Calibre imports the plugin folder as calibre_plugins.remarkable_sync. The tests
+make that name point at the folder, so the plugin's modules import one another
+under the names they have in calibre, and a monkeypatch of one module is seen
+by every module that uses it.
 
-The plugin folder has an __init__.py, so pytest treats it as a package and
-imports that file during collection. It imports calibre.customize at top
-level, hence the one stub below. Any other module that imports calibre or Qt at
-top level (ui.py, config.py) needs its stub registered the same way before it
-is loaded.
+Calibre is not installed where these tests run. Modules import calibre and Qt
+only inside functions, except ui.py and config.py: those load by file path,
+with stand-ins registered first (see test_ui.py and test_config.py).
 """
+import importlib
 import importlib.util
 import json
 import re
@@ -28,14 +28,57 @@ if 'calibre' not in sys.modules:
     sys.modules['calibre.customize'] = _customize
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
+PACKAGE = 'calibre_plugins.remarkable_sync'
+
+# The ten conversion settings for a Paper Pro Move with the plugin's defaults.
+# Typed here, not read from config.py, so the worker tests need no calibre.
+CONVERSION_SETTINGS = {
+    'device_type': 'rmpp_move',
+    'font_family': '',
+    'font_size': 24.0,
+    'line_height': 125,
+    'margin_left': 15,
+    'margin_right': 15,
+    'margin_top': 45,
+    'margin_bottom': 35,
+    'footer_template': '',
+    'auto_convert': True,
+}
+
+
+def _alias_plugin_package():
+    """Make calibre's import name for the plugin folder resolve to the folder."""
+    if PACKAGE in sys.modules:
+        return
+    parent = types.ModuleType('calibre_plugins')
+    parent.__path__ = []
+    package = types.ModuleType(PACKAGE)
+    package.__path__ = [str(PLUGIN_DIR)]
+    parent.remarkable_sync = package
+    sys.modules['calibre_plugins'] = parent
+    sys.modules[PACKAGE] = package
+
+
+_alias_plugin_package()
 
 
 def load_plugin_module(name):
+    """Load a plugin module by file path as a new module object.
+
+    Used for ui.py and config.py, which need calibre or Qt stand-ins that a
+    test registers before loading them. Their sibling imports still resolve
+    through the package alias.
+    """
     spec = importlib.util.spec_from_file_location(
         f'remarkable_sync_under_test_{name}', PLUGIN_DIR / f'{name}.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def plugin_module(name):
+    """A plugin module under its calibre name, shared by every test."""
+    return importlib.import_module(f'{PACKAGE}.{name}')
 
 
 def make_pdf(path, pages, unused_page_objects=0):
@@ -88,37 +131,53 @@ class FakePodofo:
     PDFDoc = FakePDFDoc
 
 
-@pytest.fixture(autouse=True)
-def podofo(monkeypatch, remarkable_module):
-    """Calibre is not installed where these tests run; stand in for podofo."""
-    monkeypatch.setattr(remarkable_module, '_get_podofo', lambda: FakePodofo)
-
-
-@pytest.fixture
-def logged(monkeypatch, remarkable_module):
-    """Messages written to calibre's debug log by remarkable.py."""
-    messages = []
-    monkeypatch.setattr(remarkable_module, 'debug_log',
-                        lambda message, with_traceback=False: messages.append(message))
-    return messages
+@pytest.fixture(scope='session')
+def desktop_module():
+    return plugin_module('desktop')
 
 
 @pytest.fixture(scope='session')
-def remarkable_module():
-    return load_plugin_module('remarkable')
+def app_module():
+    return plugin_module('app')
 
 
 @pytest.fixture(scope='session')
 def worker_module():
-    return load_plugin_module('worker')
+    return plugin_module('worker')
+
+
+@pytest.fixture(scope='session')
+def convert_module():
+    return plugin_module('convert')
+
+
+@pytest.fixture(scope='session')
+def util_module():
+    return plugin_module('util')
+
+
+@pytest.fixture(autouse=True)
+def podofo(monkeypatch, desktop_module):
+    """Calibre is not installed where these tests run; stand in for podofo."""
+    monkeypatch.setattr(desktop_module, '_get_podofo', lambda: FakePodofo)
 
 
 @pytest.fixture
-def desktop(tmp_path, monkeypatch, remarkable_module):
+def logged(capsys):
+    """Lines the plugin wrote to calibre's debug log.
+
+    Without calibre the log goes to stderr, so this returns the text written
+    since the last call.
+    """
+    return lambda: capsys.readouterr().err
+
+
+@pytest.fixture
+def desktop(tmp_path, monkeypatch, desktop_module):
     """A scratch reMarkable desktop folder that the module reads and writes."""
     folder = tmp_path / 'desktop'
     folder.mkdir()
-    monkeypatch.setattr(remarkable_module, 'get_remarkable_path', lambda: folder)
+    monkeypatch.setattr(desktop_module, 'get_remarkable_path', lambda: folder)
     return folder
 
 

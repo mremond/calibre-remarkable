@@ -1,5 +1,3 @@
-import tempfile
-
 import pytest
 
 
@@ -26,21 +24,6 @@ class TestUniquePdfPath:
 
         (tmp_path / 'Dune (2).pdf').write_bytes(b'x')
         assert worker_module._unique_pdf_path(str(tmp_path), 'Dune') == str(tmp_path / 'Dune (3).pdf')
-
-
-class TestLooksLikeSvg:
-    @pytest.mark.parametrize('name, data, expected', [
-        ('cover.svg', b'anything', True),
-        ('COVER.SVG', b'anything', True),
-        ('cover.jpg', b'  \n<svg xmlns="http://www.w3.org/2000/svg"/>', True),
-        ('cover', b'<?xml version="1.0"?>\n<svg width="1"/>', True),
-        ('cover.jpg', b'\xff\xd8\xff\xe0 JFIF', False),
-        ('cover.png', b'\x89PNG\r\n\x1a\n', False),
-        ('cover', b'<?xml version="1.0"?><html/>', False),
-        (None, b'<svg/>', True),
-    ])
-    def test_detection(self, worker_module, name, data, expected):
-        assert worker_module._looks_like_svg(name, data) is expected
 
 
 class TestBuildDisplayTitle:
@@ -103,89 +86,6 @@ class TestChooseDocumentName:
             '{authors}', {'title': 'T', 'authors': ' '}, 'Dune', 'Frank Herbert', None, 1.0,
             formatter=_Formatter()) == 'Dune - Frank Herbert'
 
-
-
-class TestConversionFailureCleanup:
-    """Intent: convert_epub_to_pdf removes its temporary folder when conversion fails."""
-
-    @pytest.fixture
-    def stubbed_calibre(self, monkeypatch, tmp_path):
-        """Stand-ins for the calibre modules convert_epub_to_pdf imports."""
-        import sys
-        import types
-
-        scratch = tmp_path / 'tmp'
-        scratch.mkdir()
-        monkeypatch.setattr(tempfile, 'tempdir', str(scratch))
-
-        class Plumber:
-            behaviour = 'raise'
-
-            def __init__(self, epub, pdf, log):
-                self.pdf = pdf
-
-            def merge_ui_recommendations(self, recommendations):
-                pass
-
-            def run(self):
-                if Plumber.behaviour == 'raise':
-                    raise RuntimeError('boom')
-
-        modules = {
-            'calibre.customize.conversion': types.SimpleNamespace(
-                OptionRecommendation=types.SimpleNamespace(HIGH=1)),
-            'calibre.ebooks.conversion.plumber': types.SimpleNamespace(Plumber=Plumber),
-            'calibre.utils.logging': types.SimpleNamespace(Log=lambda: (lambda *a: None)),
-            'calibre_plugins': types.ModuleType('calibre_plugins'),
-            'calibre_plugins.remarkable_sync': types.ModuleType('calibre_plugins.remarkable_sync'),
-            'calibre_plugins.remarkable_sync.config': types.SimpleNamespace(
-                get_device_page_size=lambda device: (1404, 1872)),
-        }
-        for name, module in modules.items():
-            monkeypatch.setitem(sys.modules, name, module)
-        return scratch, Plumber
-
-    def test_exception_removes_the_folder_and_reports_the_error(self, worker_module, stubbed_calibre):
-        scratch, _ = stubbed_calibre
-
-        result = worker_module.convert_epub_to_pdf('book.epub', 'Dune')
-
-        assert result['success'] is False
-        assert 'RuntimeError: boom' in result['error']
-        assert list(scratch.iterdir()) == []
-
-    def test_missing_output_removes_the_folder(self, worker_module, stubbed_calibre, monkeypatch):
-        scratch, Plumber = stubbed_calibre
-        Plumber.behaviour = 'nothing'
-        monkeypatch.setattr(worker_module, 'has_dark_page_background', lambda epub, log: False)
-
-        result = worker_module.convert_epub_to_pdf('book.epub', 'Dune')
-
-        assert result == {'success': False, 'pdf_path': None,
-                          'error': 'Conversion completed but output file not created'}
-        assert list(scratch.iterdir()) == []
-
-
-class TestRemoveDir:
-    """Intent: a temporary folder that cannot be removed is reported in the debug log."""
-
-    def test_failure_is_logged_not_raised(self, worker_module, tmp_path, monkeypatch, capsys):
-        folder = tmp_path / 'work'
-        folder.mkdir()
-
-        def broken(path):
-            raise PermissionError('in use')
-        monkeypatch.setattr(worker_module.shutil, 'rmtree', broken)
-
-        worker_module._remove_dir(str(folder))
-
-        assert 'could not remove temporary folder' in capsys.readouterr().err
-
-    def test_none_and_missing_folders_are_ignored(self, worker_module, tmp_path, capsys):
-        worker_module._remove_dir(None)
-        worker_module._remove_dir(str(tmp_path / 'absent'))
-
-        assert capsys.readouterr().err == ''
 
 
 class TestBuildSendSummary:

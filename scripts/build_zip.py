@@ -16,9 +16,11 @@ PLUGIN_NAME = 'remarkable_sync'
 RUNTIME_FILES = [
     '__init__.py',
     'ui.py',
-    'main.py',
     'worker.py',
-    'remarkable.py',
+    'convert.py',
+    'desktop.py',
+    'app.py',
+    'util.py',
     'config.py',
     'plugin-import-name-remarkable_sync.txt',
     'images/icon.png',
