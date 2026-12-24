@@ -75,6 +75,25 @@ class TestClassifyFailure:
     def test_texts_from_rmapi_source(self, cloud_module, text, kind):
         assert cloud_module.classify_failure(text, 1).kind == kind
 
+    @pytest.mark.parametrize('wrapper', [
+        'ERROR: auth.go:92: failed to create a new device token',
+        'ERROR: auth.go:53: failed to create user token from device token',
+    ])
+    @pytest.mark.parametrize('cause, kind', [
+        ('Post "https://x/token": dial tcp 1.2.3.4:443: connect: connection refused', 'network'),
+        ('request failed with status 429', 'rate_limited'),
+        ('request failed with status 502', 'refused'),
+    ])
+    def test_a_cause_wrapped_by_a_pairing_text_is_reported_as_the_cause(
+            self, cloud_module, wrapper, cause, kind):
+        # rmapi v0.0.35 wraps the failure of a token step in the wrapper text.
+        assert cloud_module.classify_failure(wrapper + ' ' + cause, 1).kind == kind
+
+    def test_the_connect_page_is_the_one_rmapi_asks_for(self, cloud_module):
+        assert cloud_module.CONNECT_URL in fixture('pair_wrong_code.txt')
+        assert 'my.remarkable.com/device/browser/connect' in str(
+            cloud_module.classify_failure(fixture('pair_wrong_code.txt'), 1))
+
     def test_each_message_is_distinct_and_the_429_one_names_the_status(self, cloud_module):
         texts = [fixture('put_duplicate.stderr'), fixture('pair_wrong_code.txt'),
                  fixture('no_token.txt'), fixture('network_unreachable.stderr'),
@@ -94,7 +113,8 @@ class TestClassifyFailure:
 
 
 class TestResolveProgram:
-    """Intent: the settings path wins; else the pinned download; else PATH; else a message."""
+    """Intent: the settings path wins; else the pinned download; else a message.
+    An rmapi found on PATH is never used: only the pinned download or a path the person set."""
 
     @pytest.fixture
     def installed(self, tmp_path, monkeypatch):
@@ -111,9 +131,6 @@ class TestResolveProgram:
         program.parent.mkdir(parents=True)
         program.write_bytes(content)
         return directory, program
-
-    def none_on_path(self, name):
-        return None
 
     def test_the_settings_path_wins(self, cloud_module, installed, tmp_path):
         directory, _ = installed
@@ -140,19 +157,25 @@ class TestResolveProgram:
         program.write_bytes(b'#!/bin/sh\necho tampered\n')
 
         with pytest.raises(cloud_module.CloudError) as raised:
-            cloud_module.resolve_program('', str(directory), which=lambda n: '/usr/bin/rmapi', key='linux-amd64')
+            cloud_module.resolve_program('', str(directory), key='linux-amd64')
 
         assert raised.value.kind == 'digest'
 
-    def test_rmapi_on_path_is_used_when_nothing_is_installed(self, cloud_module, tmp_path):
-        found = cloud_module.resolve_program('', str(tmp_path), which=lambda n: '/usr/local/bin/rmapi',
-                                             key='linux-amd64')
+    def test_an_rmapi_on_path_is_not_used(self, cloud_module, tmp_path, monkeypatch):
+        bin_dir = tmp_path / 'bin'
+        bin_dir.mkdir()
+        (bin_dir / 'rmapi').write_text('#!/bin/sh\n')
+        os.chmod(bin_dir / 'rmapi', 0o755)
+        monkeypatch.setenv('PATH', str(bin_dir))
 
-        assert found == ('/usr/local/bin/rmapi', 'path')
+        with pytest.raises(cloud_module.CloudError) as raised:
+            cloud_module.resolve_program('', str(tmp_path / 'cloud'), key='linux-amd64')
+
+        assert raised.value.kind == 'absent'
 
     def test_no_rmapi_at_all_says_how_to_install_it(self, cloud_module, tmp_path):
         with pytest.raises(cloud_module.CloudError) as raised:
-            cloud_module.resolve_program('', str(tmp_path), which=self.none_on_path, key='linux-amd64')
+            cloud_module.resolve_program('', str(tmp_path), key='linux-amd64')
 
         assert raised.value.kind == 'absent'
         assert 'Install rmapi' in str(raised.value)
@@ -205,6 +228,30 @@ class TestPairing:
             client.pair(self.CODE)
 
         assert raised.value.kind == 'bad_code'
+        assert not os.path.exists(client.config_file)
+
+    def test_a_failure_after_rmapi_saved_the_device_keeps_the_file(self, cloud_module, tmp_path):
+        # rmapi saves the device token, then its follow-up listing fails: the
+        # code is spent and the device registered, so the connection must stay.
+        _, client = make_client(cloud_module, tmp_path, [
+            rule(['ls'], stderr='request failed with status 429', rc=1, write_config=True)])
+
+        with pytest.raises(cloud_module.CloudError) as raised:
+            client.pair(self.CODE)
+
+        assert raised.value.kind == 'rate_limited'
+        assert cloud_module.is_paired(client.config_file)
+        if os.name != 'nt':
+            assert os.stat(client.config_file).st_mode & 0o777 == 0o600
+
+    def test_a_network_failure_before_any_token_leaves_no_file(self, cloud_module, tmp_path):
+        _, client = make_client(cloud_module, tmp_path, [
+            rule(['ls'], stderr=fixture('network_unreachable.stderr'), rc=1)])
+
+        with pytest.raises(cloud_module.CloudError) as raised:
+            client.pair(self.CODE)
+
+        assert raised.value.kind == 'network'
         assert not os.path.exists(client.config_file)
 
     def test_pairing_twice_asks_to_dissociate_first(self, cloud_module, tmp_path):
@@ -426,6 +473,21 @@ class TestRunningRmapi:
 
         assert fake.calls()[0]['config'] == client.config_file
 
+    def test_a_program_that_changed_since_it_was_checked_is_not_run(self, cloud_module, tmp_path):
+        import hashlib
+        fake, client = make_client(cloud_module, tmp_path, [
+            rule(['-ni', '-json', 'find', '/'], stdout=fixture('find.json'))])
+        client.program_sha256 = hashlib.sha256(open(client.program, 'rb').read()).hexdigest()
+
+        client.list_folders()
+        with open(client.program, 'a') as f:
+            f.write('# changed after the check\n')
+        with pytest.raises(cloud_module.CloudError) as raised:
+            client.list_folders()
+
+        assert raised.value.kind == 'digest'
+        assert len(fake.calls()) == 1
+
     def test_rmapi_is_never_left_waiting_for_a_code(self, cloud_module, tmp_path):
         fake, client = make_client(cloud_module, tmp_path, [
             rule(['-ni', '-json', 'find', '/'], stdout=fixture('find.json'))])
@@ -447,6 +509,28 @@ class TestMakeClient:
             cloud_module.make_client(str(mine), directory=str(tmp_path / 'cloud'))
 
         assert raised.value.kind == 'unpaired'
+
+    def test_the_downloaded_program_is_checked_against_its_pin_at_every_run_but_a_set_path_is_not(
+            self, cloud_module, tmp_path, monkeypatch):
+        import hashlib
+        from conftest import plugin_module
+        install = plugin_module('rmapi_install')
+        content = b'#!/bin/sh\n'
+        monkeypatch.setattr(install, 'platform_key', lambda: 'linux-amd64')
+        monkeypatch.setattr(install, 'PINS', {'linux-amd64': ('a', 'x', 'rmapi', hashlib.sha256(content).hexdigest())})
+        directory = tmp_path / 'cloud'
+        program = directory / 'rmapi' / install.RMAPI_VERSION / 'rmapi'
+        program.parent.mkdir(parents=True)
+        program.write_bytes(content)
+        (directory / 'rmapi.conf').write_text('devicetoken: abc\n')
+
+        installed = cloud_module.make_client('', directory=str(directory))
+        mine = tmp_path / 'mine'
+        mine.write_text('x')
+        chosen = cloud_module.make_client(str(mine), directory=str(directory))
+
+        assert installed.program_sha256 == hashlib.sha256(content).hexdigest()
+        assert chosen.program_sha256 is None
 
     def test_status_reports_the_problem_and_the_pairing(self, cloud_module, tmp_path):
         state = cloud_module.status(str(tmp_path / 'nope'), directory=str(tmp_path / 'cloud'))

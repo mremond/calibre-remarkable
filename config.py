@@ -3,7 +3,7 @@
 
 from qt.core import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
                       QCheckBox, QSpinBox, QGroupBox, QPushButton,
-                      QFontDatabase, QLineEdit)
+                      QFontDatabase, QLineEdit, QScrollArea)
 
 from calibre.utils.config import JSONConfig
 
@@ -30,7 +30,7 @@ prefs.defaults['pdf_footer_template'] = '''<footer style="justify-content: end; 
 
 # Where books go: 'desktop' (the reMarkable desktop app, the default) or 'cloud'
 prefs.defaults['destination'] = 'desktop'
-prefs.defaults['rmapi_path'] = ''  # Empty uses the downloaded rmapi, else the one on PATH
+prefs.defaults['rmapi_path'] = ''  # Empty uses the downloaded rmapi
 prefs.defaults['cloud_folder'] = '/'  # Cloud folder for new books, as an rmapi path
 
 # Custom column settings for reading position sync
@@ -86,8 +86,18 @@ class ConfigWidget(QWidget):
     
     def __init__(self):
         QWidget.__init__(self)
+        # The settings are taller than a laptop screen, so they sit in a scroll
+        # area and the dialog's OK and Cancel buttons stay on screen.
+        content = QWidget()
         self.layout = QVBoxLayout()
-        self.setLayout(self.layout)
+        content.setLayout(self.layout)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(content)
+        outer = QVBoxLayout()
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
+        self.setLayout(outer)
         
         # Destination
         destination_group = QGroupBox('Destination')

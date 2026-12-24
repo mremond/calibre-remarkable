@@ -221,6 +221,8 @@ class TestFolderPicker:
             self, cloud_ui, cloud_module, monkeypatch):
         widget = self.widget(cloud_ui, cloud_module, monkeypatch, [])
 
+        widget.refresh_folders()
+
         assert widget.folder_combo.currentData() == '/Livres'
 
     def test_save_writes_the_folder_and_the_rmapi_path(self, cloud_ui, cloud_module, monkeypatch):

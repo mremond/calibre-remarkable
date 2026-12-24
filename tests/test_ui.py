@@ -368,12 +368,10 @@ class TestSendToCloudDestination:
         assert action._app_was_running is False
         assert desktop_calls == []
 
-    def test_the_summary_after_a_cloud_run_does_not_start_the_desktop_app(
-            self, ui, app_module, monkeypatch):
+    def test_the_summary_after_a_cloud_run_does_not_talk_about_the_desktop_app(
+            self, ui, monkeypatch):
         shown = []
         monkeypatch.setattr(ui, 'info_dialog', lambda gui, title, text, show: shown.append(text))
-        starts = []
-        monkeypatch.setattr(app_module, 'start_remarkable_app', lambda: starts.append(1) or True)
         action = make_action(ui, FakeDb(False))
         action.gui = None
         action._progress = FakeProgress()
@@ -383,7 +381,6 @@ class TestSendToCloudDestination:
 
         action._on_all_done()
 
-        assert starts == []
         assert 'reMarkable cloud' in shown[0]
         assert 'desktop app' not in shown[0]
 

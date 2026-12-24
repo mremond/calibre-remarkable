@@ -312,10 +312,9 @@ fork, v0.0.35) as a separate program.
    plugin. A download with another SHA-256 is thrown away, and the installed
    program is checked again before every run. The program is stored in Calibre's
    configuration folder (`plugins/remarkable_sync_cloud`).
-   If you prefer, install rmapi yourself and enter its path (or leave the path
-   empty to use one found on `PATH`). The plugin does not check a program you
-   provide.
-2. Click **Open the connect page** (`https://my.remarkable.com/device/desktop/connect`),
+   If you prefer, install rmapi yourself and enter its path in the settings. The
+   plugin does not check a program you provide.
+2. Click **Open the connect page** (`https://my.remarkable.com/device/browser/connect`),
    sign in, and copy the 8-character code.
 3. Enter the code in the settings and click **Pair**. The code is handed to rmapi
    on its standard input; it is not passed as an argument or in the environment.
@@ -346,8 +345,8 @@ Failures are reported per book and counted: rmapi missing, a program that does
 not match the pinned SHA-256, an expired or removed pairing, a refused or
 rate-limited (HTTP 429) request, and no network each have their own message.
 
-Reading-position sync still reads the desktop app's folder; it does not read the
-cloud yet.
+Sync Reading Positions is not available with the cloud destination yet: it asks you
+to switch back to the desktop app destination until positions are read from the cloud.
 
 ### Risks
 

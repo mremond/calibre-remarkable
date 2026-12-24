@@ -6,8 +6,9 @@ under the names they have in calibre, and a monkeypatch of one module is seen
 by every module that uses it.
 
 Calibre is not installed where these tests run. Modules import calibre and Qt
-only inside functions, except ui.py and config.py: those load by file path,
-with stand-ins registered first (see test_ui.py and test_config.py).
+only inside functions, except ui.py, config.py and cloud_ui.py: those load by
+file path, with stand-ins registered first (see test_ui.py, test_config.py and
+test_cloud_ui.py).
 """
 import importlib
 import importlib.util

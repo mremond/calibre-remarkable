@@ -24,9 +24,10 @@ DEFAULT_TIMEOUT_SECONDS = 60
 UPLOAD_TIMEOUT_SECONDS = 300
 PAIRING_TIMEOUT_SECONDS = 60
 
-CONNECT_URL = 'https://my.remarkable.com/device/desktop/connect'
+# The page rmapi v0.0.35 names in its own pairing prompt.
+CONNECT_URL = 'https://my.remarkable.com/device/browser/connect'
 
-# rmapi never asks for these on the command line of this plugin.
+# Arguments the plugin never passes to rmapi: nothing is overwritten or deleted.
 _FORBIDDEN_ARGUMENTS = ('--force', '-f', 'rm', 'rmdir')
 
 _CODE_PATTERN = re.compile(r'^[A-Za-z0-9]{8}$')
@@ -49,23 +50,24 @@ class CloudError(Exception):
 _USE_DESKTOP = 'The desktop app destination still works meanwhile.'
 
 # (kind, pattern on rmapi's output, message). The patterns are rmapi v0.0.35's
-# own error texts; the first match wins. A refused connection also prints
-# "failed to create user token", so the network patterns come before the
-# pairing ones.
+# own error texts; the first match wins. rmapi wraps any failure of a pairing or
+# token step in "failed to create a new device token" or "failed to create user
+# token", so what caused it (network, HTTP 429, another status) is checked
+# first and the wrapper texts last.
 _FAILURES = [
-    ('bad_code', r'failed to create a new device token',
-     'reMarkable did not accept the pairing code. Codes expire within minutes: '
-     'get a new one at my.remarkable.com/device/desktop/connect and pair again.'),
     ('network', r'dial tcp|no such host|i/o timeout|connection refused|connection reset|TLS handshake',
      'Could not reach the reMarkable cloud. Check your internet connection.'),
-    ('unpaired', r'missing token|401 Unauthorized|failed to create user token',
-     'The reMarkable pairing has expired or was removed. Open the plugin settings '
-     'and pair again with a new code.'),
     ('rate_limited', r'status 429',
-     'reMarkable is limiting requests (HTTP 429). Wait a few minutes and send again.'),
+     'reMarkable is limiting requests (HTTP 429). Wait a few minutes and try again.'),
     ('refused', r'request failed with status \d+',
      'The reMarkable cloud refused the request. Its protocol may have changed, '
      'which this version of the plugin does not know yet. ' + _USE_DESKTOP),
+    ('bad_code', r'failed to create a new device token',
+     'reMarkable did not accept the pairing code. Codes expire within minutes: '
+     'get a new one at my.remarkable.com/device/browser/connect and pair again.'),
+    ('unpaired', r'missing token|401 Unauthorized|failed to create user token',
+     'The reMarkable pairing has expired or was removed. Open the plugin settings '
+     'and pair again with a new code.'),
     ('exists', r'entry already exists',
      'A document with this name already exists in that folder.'),
     ('missing', r"file doesn't exist|directory doesn't exist",
@@ -96,12 +98,12 @@ def install_dir(directory=None):
     return os.path.join(directory or cloud_dir(), 'rmapi')
 
 
-def resolve_program(rmapi_path, directory, which=shutil.which, key=None):
+def resolve_program(rmapi_path, directory, key=None):
     """The rmapi program to run, as (path, source).
 
     The path in the settings wins and is never replaced by another program when
     it is wrong. Otherwise the downloaded copy is used if its digest is the
-    pinned one, then an rmapi found on PATH. Raises CloudError when none can run.
+    pinned one. Raises CloudError when neither can run.
     """
     if rmapi_path:
         if os.path.isfile(rmapi_path):
@@ -117,32 +119,30 @@ def resolve_program(rmapi_path, directory, which=shutil.which, key=None):
             raise CloudError('digest', 'The installed rmapi does not match the SHA-256 '
                              'this plugin expects, so it was not run. Use Install rmapi '
                              'in the settings to install it again.')
-    found = which('rmapi')
-    if found:
-        return (found, 'path')
     raise CloudError('absent', 'rmapi is not installed. Open the plugin settings and use '
                      'Install rmapi, or set the path of an rmapi you installed.')
 
 
-def make_client(rmapi_path, directory=None, require_paired=True, extra_env=None):
+def make_client(rmapi_path, directory=None, require_paired=True):
     """An Rmapi for the plugin's settings; raises CloudError when it cannot run.
 
     With *require_paired*, a plugin that is not paired is refused here, so a send
     does not start rmapi only to have it ask for a code.
     """
-    program, _ = resolve_program(rmapi_path, directory)
+    program, source = resolve_program(rmapi_path, directory)
     config_file = config_file_path(directory)
     if require_paired and not is_paired(config_file):
         raise CloudError('unpaired', 'This plugin is not paired with your reMarkable '
                          'account yet. Open the plugin settings and pair it with a code from '
-                         'my.remarkable.com/device/desktop/connect.')
-    return Rmapi(program, config_file, extra_env)
+                         'my.remarkable.com/device/browser/connect.')
+    pinned = rmapi_install.PINS[rmapi_install.platform_key()][3] if source == 'installed' else None
+    return Rmapi(program, config_file, program_sha256=pinned)
 
 
 def status(rmapi_path, directory=None):
     """What the settings dialog shows: which rmapi would run and whether it is paired.
 
-    Returns {'program': path or None, 'source': 'setting'/'installed'/'path'/None,
+    Returns {'program': path or None, 'source': 'setting'/'installed'/None,
     'problem': message or None, 'paired': bool}.
     """
     paired = is_paired(config_file_path(directory))
@@ -228,10 +228,13 @@ class Rmapi:
     """One rmapi program with one connection file.
 
     *extra_env* is added to the environment of every run; the tests use it to
-    point rmapi at a local server.
+    point rmapi at a local server. With *program_sha256*, the program is hashed
+    before every launch and a file with another digest is never run.
     """
 
-    def __init__(self, program, config_file, extra_env=None, timeout=DEFAULT_TIMEOUT_SECONDS):
+    def __init__(self, program, config_file, extra_env=None, timeout=DEFAULT_TIMEOUT_SECONDS,
+                 program_sha256=None):
+        self.program_sha256 = program_sha256
         self.program = program
         self.config_file = config_file
         self.extra_env = dict(extra_env or {})
@@ -247,6 +250,15 @@ class Rmapi:
         for argument in arguments:
             if argument in _FORBIDDEN_ARGUMENTS:
                 raise ValueError('the plugin never runs rmapi with %s' % argument)
+        if self.program_sha256:
+            try:
+                same = rmapi_install.file_sha256(self.program).lower() == self.program_sha256.lower()
+            except OSError:
+                same = False
+            if not same:
+                raise CloudError('digest', 'The installed rmapi does not match the SHA-256 '
+                                 'this plugin expects, so it was not run. Use Install rmapi '
+                                 'in the settings to install it again.')
         command = [self.program]
         if not interactive:
             command.append('-ni')
@@ -296,7 +308,7 @@ class Rmapi:
         code = (code or '').strip()
         if not _CODE_PATTERN.match(code):
             raise CloudError('bad_code', 'The pairing code has 8 characters. Copy it from '
-                             'my.remarkable.com/device/desktop/connect.')
+                             'my.remarkable.com/device/browser/connect.')
         if is_paired(self.config_file):
             raise CloudError('failed', 'This plugin is already paired. Dissociate first '
                              'to pair with another code.')
@@ -307,18 +319,24 @@ class Rmapi:
         fd = os.open(self.config_file, os.O_WRONLY | os.O_CREAT, 0o600)
         os.close(fd)
         try:
-            self._run(['ls'], stdin_text=code + '\n', timeout=max(self.timeout, PAIRING_TIMEOUT_SECONDS),
-                      interactive=True)
-        except CloudError:
-            unpair(self.config_file)
-            raise
-        if not is_paired(self.config_file):
-            unpair(self.config_file)
-            raise CloudError('failed', 'rmapi did not save a connection. Try again.')
-        try:
-            os.chmod(self.config_file, 0o600)
-        except OSError:
-            pass
+            try:
+                self._run(['ls'], stdin_text=code + '\n', timeout=max(self.timeout, PAIRING_TIMEOUT_SECONDS),
+                          interactive=True)
+            except CloudError:
+                # rmapi saves the device token before its follow-up listing. When
+                # that listing fails the code is already spent and the device is
+                # registered, so the file stays and only an unpaired one goes.
+                if not is_paired(self.config_file):
+                    unpair(self.config_file)
+                raise
+            if not is_paired(self.config_file):
+                unpair(self.config_file)
+                raise CloudError('failed', 'rmapi did not save a connection. Try again.')
+        finally:
+            try:
+                os.chmod(self.config_file, 0o600)
+            except OSError:
+                pass
 
     def list_folders(self):
         return parse_folders(self._run(['find', '/'], json_output=True))

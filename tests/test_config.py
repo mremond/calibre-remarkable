@@ -27,7 +27,7 @@ class FakePrefs(dict):
 def config_module(monkeypatch):
     qt = types.ModuleType('qt.core')
     for name in ('QWidget', 'QVBoxLayout', 'QHBoxLayout', 'QLabel', 'QComboBox', 'QCheckBox',
-                 'QSpinBox', 'QGroupBox', 'QPushButton', 'QFontDatabase', 'QLineEdit'):
+                 'QSpinBox', 'QGroupBox', 'QPushButton', 'QFontDatabase', 'QLineEdit', 'QScrollArea'):
         setattr(qt, name, type(name, (), {}))
     calibre_config = types.ModuleType('calibre.utils.config')
     calibre_config.JSONConfig = lambda name: FakePrefs()

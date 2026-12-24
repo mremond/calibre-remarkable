@@ -6,7 +6,7 @@ Installing rmapi, the program that talks to the reMarkable cloud.
 The plugin downloads one pinned release of rmapi (ddvk fork, AGPL-3.0, run as a
 separate program) from its GitHub release page. Two digests are pinned per
 platform: the archive's, checked before anything is unpacked, and the program's,
-checked again before every launch. A file with another digest is never run.
+checked again by cloud.Rmapi before every launch. A file with another digest is never run.
 """
 
 import hashlib

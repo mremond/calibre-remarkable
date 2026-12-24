@@ -21,7 +21,6 @@ RELEASES_URL = 'https://github.com/ddvk/rmapi/releases'
 _SOURCES = {
     'setting': 'rmapi from the path below',
     'installed': 'rmapi %s, installed by this plugin' % rmapi_install.RMAPI_VERSION,
-    'path': 'rmapi found on your PATH',
 }
 
 
