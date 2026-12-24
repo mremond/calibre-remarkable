@@ -38,7 +38,7 @@ class SignalDescriptor:
 
 
 @pytest.fixture
-def ui(monkeypatch, desktop_module, app_module, worker_module, util_module):
+def ui(monkeypatch, desktop_module, app_module, worker_module, cloud_module, util_module):
     qt = types.ModuleType('qt.core')
     for name in ('QMenu', 'QProgressDialog', 'QMessageBox', 'QFileDialog'):
         setattr(qt, name, type(name, (), {}))
@@ -46,7 +46,8 @@ def ui(monkeypatch, desktop_module, app_module, worker_module, util_module):
     qt.QThread = type('QThread', (), {'__init__': lambda self: None, 'msleep': lambda self, ms: None})
     qt.pyqtSignal = lambda *types_: SignalDescriptor()
 
-    config = types.SimpleNamespace(prefs={'col_rm_uuid': '#rm_uuid'},
+    config = types.SimpleNamespace(prefs={'col_rm_uuid': '#rm_uuid', 'destination': 'desktop', 'rmapi_path': '',
+                                         'cloud_folder': '/Livres'},
                                    conversion_settings=lambda: CONVERSION_SETTINGS)
     stubs = {
         'qt.core': qt,
@@ -59,6 +60,7 @@ def ui(monkeypatch, desktop_module, app_module, worker_module, util_module):
         'calibre_plugins.remarkable_sync.desktop': desktop_module,
         'calibre_plugins.remarkable_sync.app': app_module,
         'calibre_plugins.remarkable_sync.worker': worker_module,
+        'calibre_plugins.remarkable_sync.cloud': cloud_module,
     }
     for name, module in stubs.items():
         monkeypatch.setitem(sys.modules, name, module)
@@ -235,3 +237,165 @@ class TestAppThatWillNotQuit:
         assert action._app_was_running is False
         (title, text), = shown
         assert 'did not quit' in text
+
+
+class FakeRunner:
+    """Stands in for BookRunner inside a job: records progress and answers the existing-document question."""
+
+    def __init__(self, reply=None):
+        self.books = [BOOK]
+        self.reply = reply
+        self.asked = []
+        self.progress_update = Signal()
+
+    def ask_existing_reply(self, index, title, existing_doc):
+        self.asked.append((title, existing_doc))
+        return self.reply
+
+
+class StubCloudClient:
+    def __init__(self, existing=None, error=None):
+        self.existing = existing
+        self.error = error
+        self.looked_up = []
+
+    def find_document(self, name, folder_path):
+        self.looked_up.append((name, folder_path))
+        if self.error:
+            raise self.error
+        return self.existing
+
+
+class TestSendBookToCloud:
+    """Intent: a book already in the cloud is replaced only when the person says so,
+    and a cloud failure is that book's message."""
+
+    @pytest.fixture
+    def sent(self, worker_module, monkeypatch):
+        calls = []
+        monkeypatch.setattr(worker_module, 'process_single_book_cloud',
+                            lambda *a, **k: calls.append((a, k)) or (True, 'sent', 'uuid-1'))
+        return calls
+
+    def test_a_new_book_is_sent_without_asking(self, ui, sent):
+        runner, client = FakeRunner(), StubCloudClient()
+
+        result = ui._send_book_cloud(runner, 0, BOOK, '/Livres', CONVERSION_SETTINGS, client)
+
+        assert result == (True, 'sent', 'uuid-1')
+        assert client.looked_up == [('Dune', '/Livres')]
+        assert runner.asked == []
+        (args, kwargs), = sent
+        assert args == (BOOK, '/Livres', CONVERSION_SETTINGS, client)
+        assert kwargs == {'update_existing': False}
+
+    def test_an_existing_book_is_replaced_when_the_person_says_update(self, ui, sent):
+        runner, client = FakeRunner('update'), StubCloudClient(existing={'uuid': 'old'})
+
+        ui._send_book_cloud(runner, 0, BOOK, '/Livres', CONVERSION_SETTINGS, client)
+
+        assert runner.asked == [('Dune', {'uuid': 'old'})]
+        assert sent[0][1] == {'update_existing': True}
+
+    def test_skip_sends_nothing(self, ui, sent):
+        runner, client = FakeRunner('skip'), StubCloudClient(existing={'uuid': 'old'})
+
+        assert ui._send_book_cloud(runner, 0, BOOK, '/', CONVERSION_SETTINGS, client) == (False, 'skipped', None)
+        assert sent == []
+
+    def test_cancel_ends_the_run(self, ui, sent):
+        runner, client = FakeRunner('cancel'), StubCloudClient(existing={'uuid': 'old'})
+
+        assert ui._send_book_cloud(runner, 0, BOOK, '/', CONVERSION_SETTINGS, client) is None
+        assert sent == []
+
+    def test_a_failed_lookup_is_the_books_message(self, ui, sent, cloud_module):
+        client = StubCloudClient(error=cloud_module.CloudError('unpaired', 'The pairing has expired.'))
+
+        result = ui._send_book_cloud(FakeRunner(), 0, BOOK, '/', CONVERSION_SETTINGS, client)
+
+        assert result == (False, 'Dune: The pairing has expired.', None)
+        assert sent == []
+
+
+class TestSendToCloudDestination:
+    """Intent: with the cloud destination a send never touches the desktop app, and a plugin
+    that cannot send says why before anything starts."""
+
+    def action(self, ui, monkeypatch, app_module):
+        monkeypatch.setitem(ui.prefs, 'destination', 'cloud')
+        desktop_calls = []
+        for name in ('check_remarkable_app_installed', 'is_remarkable_app_running', 'stop_remarkable_app'):
+            monkeypatch.setattr(app_module, name, lambda *a, _n=name: desktop_calls.append(_n))
+        action = make_action(ui, FakeDb(False))
+        action.gui = types.SimpleNamespace(
+            library_view=types.SimpleNamespace(get_selected_ids=lambda: [7]),
+            current_db=types.SimpleNamespace(new_api=object()))
+        action._collect_books = lambda ids: [BOOK]
+        return action, desktop_calls
+
+    def test_not_paired_shows_the_message_and_starts_nothing(self, ui, app_module, cloud_module, monkeypatch):
+        shown = []
+        monkeypatch.setattr(ui, 'error_dialog', lambda gui, title, text, show: shown.append((title, text)))
+        started = []
+        action, desktop_calls = self.action(ui, monkeypatch, app_module)
+        monkeypatch.setattr(ui, 'BookRunner', lambda *a, **k: started.append(a))
+
+        def not_paired(rmapi_path):
+            raise cloud_module.CloudError('unpaired', 'Pair first.')
+        monkeypatch.setattr(cloud_module, 'make_client', not_paired)
+
+        action.send_to_remarkable()
+
+        assert shown == [('reMarkable Cloud', 'Pair first.')]
+        assert started == []
+        assert desktop_calls == []
+
+    def test_a_paired_plugin_starts_a_cloud_run_without_the_desktop_app(
+            self, ui, app_module, cloud_module, monkeypatch):
+        action, desktop_calls = self.action(ui, monkeypatch, app_module)
+        client = object()
+        monkeypatch.setattr(cloud_module, 'make_client', lambda rmapi_path: client)
+        runs = []
+        monkeypatch.setattr(action, '_start_run', lambda *a: runs.append(a))
+
+        action.send_to_remarkable()
+
+        (books, job, what, label, on_book, on_done), = runs
+        assert books == [BOOK]
+        assert (what, label) == ('send', 'Sending books to the reMarkable cloud...')
+        assert action._destination == 'cloud'
+        assert action._app_was_running is False
+        assert desktop_calls == []
+
+    def test_the_summary_after_a_cloud_run_does_not_start_the_desktop_app(
+            self, ui, app_module, monkeypatch):
+        shown = []
+        monkeypatch.setattr(ui, 'info_dialog', lambda gui, title, text, show: shown.append(text))
+        starts = []
+        monkeypatch.setattr(app_module, 'start_remarkable_app', lambda: starts.append(1) or True)
+        action = make_action(ui, FakeDb(False))
+        action.gui = None
+        action._progress = FakeProgress()
+        action._success_count = 1
+        action._app_was_running = False
+        action._destination = 'cloud'
+
+        action._on_all_done()
+
+        assert starts == []
+        assert 'reMarkable cloud' in shown[0]
+        assert 'desktop app' not in shown[0]
+
+    def test_sync_positions_in_cloud_mode_says_it_is_not_available_yet(self, ui, monkeypatch, desktop_module):
+        monkeypatch.setitem(ui.prefs, 'destination', 'cloud')
+        shown = []
+        monkeypatch.setattr(ui, 'info_dialog', lambda gui, title, text, show: shown.append((title, text)))
+        action = make_action(ui, FakeDb(False))
+        action.gui = None
+
+        action.sync_positions()
+
+        (title, text), = shown
+        assert 'Not Available' in title
+        assert 'desktop app' in text

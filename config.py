@@ -28,6 +28,11 @@ prefs.defaults['pdf_footer_template'] = '''<footer style="justify-content: end; 
 <script>document.currentScript.parentNode.querySelector("div").innerHTML = "" + (_PAGENUM_ + 1) + " - " + Math.round(_PAGENUM_ * 100 / _TOTAL_PAGES_) + " % "</script>
  </footer>'''
 
+# Where books go: 'desktop' (the reMarkable desktop app, the default) or 'cloud'
+prefs.defaults['destination'] = 'desktop'
+prefs.defaults['rmapi_path'] = ''  # Empty uses the downloaded rmapi, else the one on PATH
+prefs.defaults['cloud_folder'] = '/'  # Cloud folder for new books, as an rmapi path
+
 # Custom column settings for reading position sync
 prefs.defaults['col_rm_uuid'] = ''  # Column for reMarkable document UUID (required for sync)
 prefs.defaults['col_progress'] = ''  # Column for reading progress (0-100%)
@@ -84,6 +89,19 @@ class ConfigWidget(QWidget):
         self.layout = QVBoxLayout()
         self.setLayout(self.layout)
         
+        # Destination
+        destination_group = QGroupBox('Destination')
+        destination_layout = QHBoxLayout()
+        destination_layout.addWidget(QLabel('Send books to:'))
+        self.destination = QComboBox()
+        self.destination.addItem('reMarkable desktop app', 'desktop')
+        self.destination.addItem('reMarkable Cloud (experimental)', 'cloud')
+        self.destination.setCurrentIndex(1 if prefs['destination'] == 'cloud' else 0)
+        destination_layout.addWidget(self.destination)
+        destination_layout.addStretch()
+        destination_group.setLayout(destination_layout)
+        self.layout.addWidget(destination_group)
+
         # Folder selection
         folder_group = QGroupBox('Upload Settings')
         folder_layout = QVBoxLayout()
@@ -267,6 +285,10 @@ class ConfigWidget(QWidget):
         sync_group.setLayout(sync_layout)
         self.layout.addWidget(sync_group)
         
+        from calibre_plugins.remarkable_sync.cloud_ui import CloudSettings
+        self.cloud_settings = CloudSettings()
+        self.layout.addWidget(self.cloud_settings)
+
         self.layout.addStretch()
     
     def refresh_folders(self):
@@ -316,6 +338,8 @@ class ConfigWidget(QWidget):
 
     def save_settings(self):
         """Save settings"""
+        prefs['destination'] = self.destination.currentData()
+        self.cloud_settings.save_settings()
         prefs['default_folder_uuid'] = self.folder_combo.currentData()
         prefs['default_folder_name'] = self.folder_combo.currentText()
         prefs['device_type'] = self.device_type.currentData()

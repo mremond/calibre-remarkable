@@ -152,6 +152,11 @@ def convert_module():
 
 
 @pytest.fixture(scope='session')
+def cloud_module():
+    return plugin_module('cloud')
+
+
+@pytest.fixture(scope='session')
 def util_module():
     return plugin_module('util')
 

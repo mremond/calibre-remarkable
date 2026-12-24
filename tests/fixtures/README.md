@@ -20,3 +20,13 @@ page-count check.
 
     curl -o pg35.txt https://www.gutenberg.org/cache/epub/35/pg35.txt
     python3 tests/fixtures/build_fixture.py pg35.txt tests/fixtures/time-machine-excerpt.epub
+
+## rmapi/
+
+Texts printed by rmapi v0.0.35 (ddvk) in a real run against a local
+rmfakecloud v0.0.34 built with `HASH_SCHEMA_VERSION=4`, on 127.0.0.1 with a
+throwaway account: `-json find /` (with a folder moved to the trash), `-json
+stat`, a refused duplicate `put`, a `put --content-only`, an existing `mkdir`,
+a wrong pairing code, a missing token, a missing folder and an unreachable
+server. The ids are those of that throwaway run. `tests/test_cloud.py` replays
+them through a stand-in rmapi (`tests/fake_rmapi.py`).

@@ -1,0 +1,3 @@
+ERROR: 2026/12/24 17:00:04 transport.go:258: http request failed with Get "http://127.0.0.1:1/sync/v4/root": dial tcp 127.0.0.1:1: connect: connection refused
+ERROR: 2026/12/24 17:00:04 transport.go:258: http request failed with Post "http://127.0.0.1:1/token/json/2/user/new": dial tcp 127.0.0.1:1: connect: connection refused
+ERROR: 2026/12/24 17:00:04 auth.go:53: failed to create user token from device token Post "http://127.0.0.1:1/token/json/2/user/new": dial tcp 127.0.0.1:1: connect: connection refused

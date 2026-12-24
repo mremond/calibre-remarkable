@@ -1,4 +1,9 @@
+import sys
+import types
+
 import pytest
+
+from conftest import CONVERSION_SETTINGS
 
 
 class TestSanitizeFilename:
@@ -157,3 +162,155 @@ class TestBuildSendSummary:
         _, _, text = self.summary(worker_module, success_count=0, error_count=1, messages=['x'])
 
         assert 'restarted' not in text
+
+
+class TestBuildSendSummaryForTheCloud:
+    """Intent: a send to the cloud never talks about the desktop app, and says when the books arrive."""
+
+    def summary(self, worker_module, **overrides):
+        args = dict(success_count=2, skip_count=0, error_count=0, messages=[],
+                    app_was_running=False, app_restarted=False, uuid_save_failures=0,
+                    destination='cloud')
+        args.update(overrides)
+        return worker_module.build_send_summary(**args)
+
+    def test_success_names_the_cloud_and_the_tablet_sync(self, worker_module):
+        is_error, title, text = self.summary(worker_module)
+
+        assert (is_error, title) == (False, 'Success')
+        assert text == ('Successfully sent 2 book(s) to the reMarkable cloud.\n\n'
+                        'They appear on your tablet the next time it syncs.')
+
+    def test_failures_and_skips_are_still_listed(self, worker_module):
+        _, _, text = self.summary(worker_module, skip_count=1, error_count=1, messages=['a: bad'])
+
+        assert 'Skipped 1 existing book(s).' in text
+        assert 'Failed to send 1 book(s):\na: bad' in text
+        assert 'desktop app' not in text
+
+    def test_the_desktop_summary_is_unchanged_by_default(self, worker_module):
+        _, _, text = worker_module.build_send_summary(2, 0, 0, [], False, False, 0)
+
+        assert text == ('Successfully sent 2 book(s) to reMarkable.\n\n'
+                        'Start the reMarkable desktop app to sync to your device.')
+
+
+class RecordingClient:
+    """Stands in for cloud.Rmapi: records the send, or raises what the test gives it."""
+
+    def __init__(self, error=None):
+        self.error = error
+        self.sent = []
+
+    def send_document(self, pdf_path, name, folder_path, replace=False):
+        if self.error:
+            raise self.error
+        self.sent.append((pdf_path, name, folder_path, replace))
+        return 'doc-uuid'
+
+
+class TestProcessSingleBookCloud:
+    """Intent: a book goes to the cloud as its PDF, an EPUB is converted first, and a
+    failure becomes a message for that book."""
+
+    PDF_BOOK = {'book_id': 7, 'title': 'Dune', 'author': 'Frank Herbert', 'format': 'PDF', 'path': 'dune.pdf'}
+
+    def test_a_pdf_is_sent_to_the_folder_and_its_id_returned(self, worker_module):
+        client = RecordingClient()
+
+        result = worker_module.process_single_book_cloud(
+            self.PDF_BOOK, '/Livres', CONVERSION_SETTINGS, client)
+
+        assert result == (True, "Successfully sent 'Dune' to the reMarkable cloud", 'doc-uuid')
+        assert client.sent == [('dune.pdf', 'Dune', '/Livres', False)]
+
+    def test_an_update_replaces_the_pdf(self, worker_module):
+        client = RecordingClient()
+
+        result = worker_module.process_single_book_cloud(
+            self.PDF_BOOK, '/Livres', CONVERSION_SETTINGS, client, update_existing=True)
+
+        assert result == (True, "Updated 'Dune'", 'doc-uuid')
+        assert client.sent[0][3] is True
+
+    def test_a_cloud_failure_is_the_books_message(self, worker_module):
+        from conftest import plugin_module
+        cloud = plugin_module('cloud')
+        client = RecordingClient(cloud.CloudError('rate_limited', 'reMarkable is limiting requests (HTTP 429).'))
+
+        result = worker_module.process_single_book_cloud(
+            self.PDF_BOOK, '/', CONVERSION_SETTINGS, client)
+
+        assert result == (False, 'Dune: reMarkable is limiting requests (HTTP 429).', None)
+
+    def test_an_epub_with_conversion_off_is_refused_without_sending(self, worker_module):
+        client = RecordingClient()
+        book = dict(self.PDF_BOOK, format='EPUB', path='dune.epub')
+
+        result = worker_module.process_single_book_cloud(
+            book, '/', dict(CONVERSION_SETTINGS, auto_convert=False), client)
+
+        assert result == (False, 'Dune: EPUB auto-conversion disabled', None)
+        assert client.sent == []
+
+    def test_a_converted_epub_is_sent_and_its_temporary_folder_removed(
+            self, worker_module, tmp_path, monkeypatch):
+        converted = tmp_path / 'converted'
+        converted.mkdir()
+        (converted / 'Dune.pdf').write_bytes(b'%PDF')
+        monkeypatch.setitem(sys.modules, 'calibre.utils.ipc.simple_worker', types.SimpleNamespace(
+            fork_job=lambda *a, **k: {'result': {'success': True, 'pdf_path': str(converted / 'Dune.pdf')}}))
+        client = RecordingClient()
+        book = dict(self.PDF_BOOK, format='EPUB', path='dune.epub')
+
+        result = worker_module.process_single_book_cloud(book, '/', CONVERSION_SETTINGS, client)
+
+        assert result[0] is True
+        assert client.sent[0][0] == str(converted / 'Dune.pdf')
+        assert not converted.exists()
+
+    def test_a_failed_conversion_is_reported_and_nothing_is_sent(self, worker_module, monkeypatch):
+        monkeypatch.setitem(sys.modules, 'calibre.utils.ipc.simple_worker', types.SimpleNamespace(
+            fork_job=lambda *a, **k: {'result': {'success': False, 'error': 'no cover'}}))
+        client = RecordingClient()
+        book = dict(self.PDF_BOOK, format='EPUB', path='dune.epub')
+
+        result = worker_module.process_single_book_cloud(book, '/', CONVERSION_SETTINGS, client)
+
+        assert result == (False, 'Dune: Conversion failed - no cover', None)
+        assert client.sent == []
+
+
+class TestDesktopSendKeepsItsBehavior:
+    """Intent: the desktop app destination is unchanged by the cloud destination."""
+
+    BOOK = {'book_id': 7, 'title': 'Dune', 'author': 'Frank Herbert', 'format': 'PDF', 'path': 'dune.pdf'}
+
+    def test_a_new_pdf_goes_to_the_desktop_folder(self, worker_module, desktop_module, monkeypatch):
+        calls = []
+        monkeypatch.setattr(desktop_module, 'send_to_remarkable',
+                            lambda *a: calls.append(a) or (True, 'new-uuid', 'Successfully sent'))
+
+        result = worker_module.process_single_book(self.BOOK, 'folder-1', CONVERSION_SETTINGS)
+
+        assert result == (True, 'Successfully sent', 'new-uuid')
+        assert calls == [('dune.pdf', 'Dune', 'folder-1', 'Frank Herbert')]
+
+    def test_an_update_replaces_the_desktop_document(self, worker_module, desktop_module, monkeypatch):
+        calls = []
+        monkeypatch.setattr(desktop_module, 'update_existing_document',
+                            lambda *a: calls.append(a) or (True, 'ok'))
+
+        result = worker_module.process_single_book(
+            self.BOOK, '', CONVERSION_SETTINGS, update_existing=True, existing_uuid='old-uuid')
+
+        assert result == (True, "Updated 'Dune'", 'old-uuid')
+        assert calls == [('dune.pdf', 'old-uuid')]
+
+    def test_an_epub_with_conversion_off_says_so(self, worker_module):
+        book = dict(self.BOOK, format='EPUB')
+
+        result = worker_module.process_single_book(
+            book, '', dict(CONVERSION_SETTINGS, auto_convert=False))
+
+        assert result == (False, 'Dune: EPUB auto-conversion disabled', None)
