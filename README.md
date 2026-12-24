@@ -37,7 +37,7 @@ That means you need to:
 
 ## Prerequisites
 
-- [Calibre](https://calibre-ebook.com/) 6.0.0 or later
+- [Calibre](https://calibre-ebook.com/) 6.19.0 or later
 - [reMarkable desktop app](https://remarkable.com/desktop) installed and logged in (required — see above)
 - Python 3 (bundled with Calibre)
 
@@ -144,6 +144,19 @@ python -m pytest
 ```
 
 The same checks run on every pull request.
+
+A separate workflow, *Calibre watch*, installs calibre on Linux every week (and
+on pull requests that touch `worker.py` or `config.py`) and converts
+`tests/fixtures/time-machine-excerpt.epub` with the plugin, on the newest
+calibre and on the oldest one the plugin declares. It checks the cover page,
+the 18 pt body text at 24 px and the page counts at 24 px and 17 px. To run the
+same check by hand with calibre installed:
+
+```bash
+python3 scripts/build_zip.py
+calibre-customize -a remarkable_sync-*.zip
+calibre-debug tests/calibre/check_conversion.py -- /tmp/pdfs
+```
 
 ### Accessing Plugin Settings
 
