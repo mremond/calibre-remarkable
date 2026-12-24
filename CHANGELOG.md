@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-24
+
+### Added
+
+- **SVG covers** on the full-bleed cover page. EPUBs with SVG cover
+  images, such as Standard Ebooks releases, keep their cover instead of
+  losing it during PDF output.
+- **Nested folders** in the default-folder picker. Folders below the top
+  level, such as `Books / Fiction`, can now be chosen.
+
+### Fixed
+
+- **Publisher-styled EPUBs** render at the configured font size and
+  family instead of smaller text in an overridden serif font.
+- **Source fonts are no longer embedded** when no font family is set, so
+  books that ship their own `@font-face` fonts keep consistent metrics.
+- **"(System default)" font** no longer makes EPUB to PDF conversion
+  fail ([#6](https://github.com/mremond/calibre-remarkable/issues/6)).
+- **Custom font names** in Settings are kept when the dialog reopens,
+  instead of being reset to "(System default)".
+- **Windows desktop folder** is read from `%APPDATA%`, as the reMarkable
+  desktop app uses it ([#4](https://github.com/mremond/calibre-remarkable/issues/4)).
+- **calibre 9.20 and later** keep the configured font size instead of
+  rendering every book at 12 pt.
+- **Dark-mode books** convert to black text on white pages instead of
+  light text on a black background.
+
 ## [1.0.0] - 2026-04-25
 
 First stable release.
@@ -48,3 +75,6 @@ and syncs reading positions back to Calibre.
   reference, and reading-position sync setup.
 
 [1.0.0]: https://github.com/mremond/calibre-remarkable/releases/tag/v1.0.0
+
+[Unreleased]: https://github.com/mremond/calibre-remarkable/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/mremond/calibre-remarkable/compare/v1.0.0...v1.1.0
