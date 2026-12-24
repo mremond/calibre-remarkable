@@ -37,7 +37,7 @@ That means you need to:
 
 ## Prerequisites
 
-- [Calibre](https://calibre-ebook.com/) 6.0.0 or later
+- [Calibre](https://calibre-ebook.com/) 6.18.0 or later
 - [reMarkable desktop app](https://remarkable.com/desktop) installed and logged in (required — see above)
 - Python 3 (bundled with Calibre)
 

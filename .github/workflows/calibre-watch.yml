@@ -37,7 +37,12 @@ jobs:
         id: version
         run: |
           if [ "${{ matrix.which }}" = newest ]; then
-            version=$(curl -fsSL https://code.calibre-ebook.com/latest)
+            # code.calibre-ebook.com/latest fails TLS verification with the runner's
+            # certificates; the installer script carries its own, so only the GitHub
+            # release list is read here.
+            version=$(curl -fsSL -H "Authorization: Bearer ${{ github.token }}" \
+              https://api.github.com/repos/kovidgoyal/calibre/releases/latest |
+              python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'].lstrip('v'))")
           else
             version=$(python3 - <<'PY'
           import ast

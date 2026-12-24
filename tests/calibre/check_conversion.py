@@ -9,7 +9,6 @@ for the Paper Pro Move page size and the default margins, at 24 px and 17 px,
 and writes the PDFs to OUTPUT_DIR. Exit status 1 means a check failed.
 """
 import os
-import re
 import shutil
 import sys
 import tempfile
