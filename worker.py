@@ -57,6 +57,10 @@ def convert_epub_to_pdf(epub_path, title, device_type='rmpp', font_family='', fo
 
         HIGH = OptionRecommendation.HIGH
 
+        # Elements the body text rule below does not select, such as headings,
+        # sup, sub, small and drop-cap spans, keep the publisher's size and
+        # family. Never set them to `revert`: calibre 9.20 and later read it as
+        # the parent's size, which shrinks headings and drop caps to body text.
         extra_css = f'''
 html, body {{
   margin: 0;
@@ -68,15 +72,6 @@ html body p, html body div, html body li, html body td, html body th, html body 
 p[class], div[class], li[class] {{
   font-size: 1em !important;
   font-family: inherit !important;
-}}
-html body h1, html body h2, html body h3, html body h4, html body h5, html body h6,
-h1[class], h2[class], h3[class], h4[class], h5[class], h6[class],
-.footnote, .footnote *, .note, .note *, .endnote, .endnote *,
-sup, sub, small,
-.dropcap, .initial, .drop-cap,
-[class*="dropcap" i], [class*="Dropcap"], [class*="DropCap"] {{
-  font-size: revert !important;
-  font-family: revert !important;
 }}
 blockquote, .quote, .epigraph, .pullquote {{
   margin-left: 1.5em;
@@ -94,7 +89,10 @@ blockquote, .quote, .epigraph, .pullquote {{
             ('extra_css', extra_css, HIGH),
             ('pdf_no_cover', True, HIGH),  # We add full-bleed cover separately
             ('pdf_hyphenate', True, HIGH),
-            ('base_font_size', 12.0, HIGH),
+            # Zero lets calibre derive the base size, so pdf_default_font_size sets the
+            # rendered text size. Since calibre 9.20 a non-zero value is the absolute
+            # size of body text in pt instead, which ignores the configured font size.
+            ('base_font_size', 0.0, HIGH),
             ('pdf_default_font_size', int(font_size), HIGH),
             ('pdf_mono_font_size', int(font_size * 0.77), HIGH),
             ('pdf_page_margin_left', margin_left, HIGH),
