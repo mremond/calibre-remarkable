@@ -345,8 +345,19 @@ Failures are reported per book and counted: rmapi missing, a program that does
 not match the pinned SHA-256, an expired or removed pairing, a refused or
 rate-limited (HTTP 429) request, and no network each have their own message.
 
-Sync Reading Positions is not available with the cloud destination yet: it asks you
-to switch back to the desktop app destination until positions are read from the cloud.
+**Sync Reading Positions** also works with the cloud destination. It reads each
+book's current page from `rmapi -json find /` (`currentPage`, counted from 0, plus 1)
+and uses the same filter as with the desktop app: the chosen cloud folder and the
+ids saved in the UUID column. Last read is the document's `modifiedClient` date,
+and a Calibre date that is more recent is never overwritten.
+
+The cloud keeps `pageCount` at 0 until the tablet has opened a book, so the plugin
+remembers the page count of each PDF it sends (in its preferences, by document id)
+to compute the progress percentage. For a book sent before this version, it reads
+the `.content` file of the desktop app if there is one; otherwise it fills the
+page and leaves the progress empty. Reading the page needs the tablet to have synced
+with the cloud, and "Last read" is the last time the tablet saved the document, not
+exactly when you read it.
 
 ### Risks
 

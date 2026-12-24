@@ -33,6 +33,10 @@ prefs.defaults['destination'] = 'desktop'
 prefs.defaults['rmapi_path'] = ''  # Empty uses the downloaded rmapi
 prefs.defaults['cloud_folder'] = '/'  # Cloud folder for new books, as an rmapi path
 
+# Page count of each PDF sent to the cloud, by document id: the cloud keeps
+# pageCount at 0 until the tablet opens the book, so progress needs it.
+prefs.defaults['cloud_page_counts'] = {}
+
 # Custom column settings for reading position sync
 prefs.defaults['col_rm_uuid'] = ''  # Column for reMarkable document UUID (required for sync)
 prefs.defaults['col_progress'] = ''  # Column for reading progress (0-100%)

@@ -1,0 +1,123 @@
+[
+  {
+    "id": "",
+    "name": "/",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "",
+    "tags": null
+  },
+  {
+    "id": "43bf32f4-e557-427c-b751-2ecafb574953",
+    "name": "Mes Livres",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T15:58:23Z",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "",
+    "tags": []
+  },
+  {
+    "id": "trash",
+    "name": "trash",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "",
+    "tags": null
+  },
+  {
+    "id": "287e4640-e9e7-4da0-9b41-aacca4362e24",
+    "name": "Archive",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T15:58:23Z",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "92b86935-3c28-4960-8e09-ace44aa4dfe4",
+    "tags": []
+  },
+  {
+    "id": "00881d13-c117-4911-8e49-b72872053006",
+    "name": "Livres",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T15:58:00Z",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "",
+    "tags": []
+  },
+  {
+    "id": "0c255b96-bf7a-41c9-b586-1d09ed3ed459",
+    "name": "Science-fiction",
+    "type": "CollectionType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T15:58:00Z",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "00881d13-c117-4911-8e49-b72872053006",
+    "tags": []
+  },
+  {
+    "id": "27bbe29f-59c7-4122-94bd-605ddde9e639",
+    "name": "Wells-1 La Machine à explorer le temps - H. G. Wells",
+    "type": "DocumentType",
+    "version": 0,
+    "modifiedClient": "2026-12-25T09:30:12Z",
+    "currentPage": 41,
+    "starred": false,
+    "parent": "0c255b96-bf7a-41c9-b586-1d09ed3ed459",
+    "tags": []
+  },
+  {
+    "id": "5d1f0a52-3c0e-4b0e-8d6a-1f6c4c3b7a10",
+    "name": "Verne-1 Vingt mille lieues sous les mers - Jules Verne",
+    "type": "DocumentType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T20:14:40Z",
+    "currentPage": 119,
+    "starred": false,
+    "parent": "0c255b96-bf7a-41c9-b586-1d09ed3ed459",
+    "tags": []
+  },
+  {
+    "id": "a3c7e1d4-9b2f-4e55-8c01-7d2b6e90f3a8",
+    "name": "Dune - Frank Herbert",
+    "type": "DocumentType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T16:00:00Z",
+    "currentPage": 7,
+    "starred": false,
+    "parent": "00881d13-c117-4911-8e49-b72872053006",
+    "tags": []
+  },
+  {
+    "id": "c8e2b7f1-04d6-4a39-b5e7-92a1d03c6f54",
+    "name": "Brouillon",
+    "type": "DocumentType",
+    "version": 0,
+    "modifiedClient": "2026-12-23T08:00:00Z",
+    "currentPage": 3,
+    "starred": false,
+    "parent": "trash",
+    "tags": []
+  },
+  {
+    "id": "e41b9a06-7f23-4d8c-a0b5-3c6d58e1f297",
+    "name": "Livre à la racine",
+    "type": "DocumentType",
+    "version": 0,
+    "modifiedClient": "2026-12-24T16:05:00Z",
+    "currentPage": 0,
+    "starred": false,
+    "parent": "",
+    "tags": []
+  }
+]

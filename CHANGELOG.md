@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A CI job runs the cloud destination with a real rmapi against rmfakecloud
   v0.0.34 on 127.0.0.1; it never contacts reMarkable's servers.
 
+- **Reading positions from the cloud**: with the cloud destination, Sync Reading
+  Positions reads the current page of each book from rmapi (`currentPage`),
+  computes progress from the page count the plugin kept when it sent the PDF
+  (or the desktop app's `.content` for older sends, else no percentage), and
+  takes Last read from `modifiedClient`.
+
 ### Fixed
 
 - **Page count** of a sent PDF is read with calibre's own PDF library, so

@@ -334,6 +334,14 @@ class ReMarkableSyncAction(InterfaceAction):
 
     def _on_send_book_finished(self, success, message, doc_uuid, book_id):
         self._tally(success, message)
+        if success and isinstance(doc_uuid, dict):
+            # A cloud send: keep the page count for the progress of Sync Reading Positions.
+            pages = doc_uuid['pages']
+            doc_uuid = doc_uuid['uuid']
+            if pages:
+                counts = dict(prefs['cloud_page_counts'])
+                counts[doc_uuid] = pages
+                prefs['cloud_page_counts'] = counts
         if success:
             col_rm_uuid = prefs['col_rm_uuid']
             if col_rm_uuid and doc_uuid:
@@ -403,13 +411,6 @@ class ReMarkableSyncAction(InterfaceAction):
         """Sync reading positions from reMarkable to Calibre custom columns"""
         from calibre_plugins.remarkable_sync.desktop import get_all_documents_with_progress
 
-        if prefs['destination'] == 'cloud':
-            return info_dialog(
-                self.gui, 'Not Available for the Cloud Yet',
-                'Reading positions are only read from the reMarkable desktop app for now. '
-                'Switch the destination to the desktop app in the settings to sync them.',
-                show=True)
-
         # UUID column is required for sync
         col_rm_uuid = prefs['col_rm_uuid']
         if not col_rm_uuid:
@@ -432,8 +433,12 @@ class ReMarkableSyncAction(InterfaceAction):
             )
 
         # Get documents from the configured reMarkable folder only
-        folder_uuid = prefs['default_folder_uuid']
-        rm_documents = get_all_documents_with_progress(folder_uuid)
+        if prefs['destination'] == 'cloud':
+            rm_documents = self._cloud_documents()
+            if rm_documents is None:
+                return
+        else:
+            rm_documents = get_all_documents_with_progress(prefs['default_folder_uuid'])
         if not rm_documents:
             return info_dialog(
                 self.gui, 'No Documents',
@@ -478,7 +483,7 @@ class ReMarkableSyncAction(InterfaceAction):
                         if existing_date > doc['last_read']:
                             continue  # Skip - existing data is more recent
 
-                if col_progress:
+                if col_progress and doc['progress'] is not None:
                     db.set_field(col_progress, {book_id: doc['progress']})
                 if col_page:
                     db.set_field(col_page, {book_id: doc['page']})
@@ -504,6 +509,22 @@ class ReMarkableSyncAction(InterfaceAction):
             error_dialog(self.gui, 'Sync Failed', msg, show=True)
         else:
             info_dialog(self.gui, 'Sync Complete', msg, show=True)
+
+    def _cloud_documents(self):
+        """The documents of the cloud folder with page and progress, or None after telling why not.
+
+        Blocks the GUI thread for one rmapi call (at most its 60 s timeout).
+        """
+        from calibre_plugins.remarkable_sync import cloud
+        from calibre_plugins.remarkable_sync.desktop import get_remarkable_path
+
+        try:
+            client = cloud.make_client(prefs['rmapi_path'])
+            documents = client.list_documents(prefs['cloud_folder'])
+        except cloud.CloudError as e:
+            error_dialog(self.gui, 'reMarkable Cloud', str(e), show=True)
+            return None
+        return cloud.add_progress(documents, prefs['cloud_page_counts'], str(get_remarkable_path()))
 
     def show_settings(self):
         """Open the plugin settings dialog"""

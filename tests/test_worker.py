@@ -215,13 +215,31 @@ class TestProcessSingleBookCloud:
 
     PDF_BOOK = {'book_id': 7, 'title': 'Dune', 'author': 'Frank Herbert', 'format': 'PDF', 'path': 'dune.pdf'}
 
+    @pytest.fixture(autouse=True)
+    def dune_pdf(self, tmp_path, monkeypatch):
+        """dune.pdf is a real 3-page PDF in the working folder."""
+        from conftest import make_pdf
+        monkeypatch.chdir(tmp_path)
+        make_pdf(tmp_path / 'dune.pdf', 3)
+
+    def test_a_pdf_whose_pages_cannot_be_counted_is_still_sent(self, worker_module, tmp_path):
+        (tmp_path / 'dune.pdf').write_bytes(b'not a pdf')
+        client = RecordingClient()
+
+        result = worker_module.process_single_book_cloud(
+            self.PDF_BOOK, '/Livres', CONVERSION_SETTINGS, client)
+
+        assert result[0] is True
+        assert result[2] == {'uuid': 'doc-uuid', 'pages': None}
+
     def test_a_pdf_is_sent_to_the_folder_and_its_id_returned(self, worker_module):
         client = RecordingClient()
 
         result = worker_module.process_single_book_cloud(
             self.PDF_BOOK, '/Livres', CONVERSION_SETTINGS, client)
 
-        assert result == (True, "Successfully sent 'Dune' to the reMarkable cloud", 'doc-uuid')
+        assert result == (True, "Successfully sent 'Dune' to the reMarkable cloud",
+                          {'uuid': 'doc-uuid', 'pages': 3})
         assert client.sent == [('dune.pdf', 'Dune', '/Livres', False)]
 
     def test_an_update_replaces_the_pdf(self, worker_module):
@@ -230,7 +248,7 @@ class TestProcessSingleBookCloud:
         result = worker_module.process_single_book_cloud(
             self.PDF_BOOK, '/Livres', CONVERSION_SETTINGS, client, update_existing=True)
 
-        assert result == (True, "Updated 'Dune'", 'doc-uuid')
+        assert result == (True, "Updated 'Dune'", {'uuid': 'doc-uuid', 'pages': 3})
         assert client.sent[0][3] is True
 
     def test_a_cloud_failure_is_the_books_message(self, worker_module):

@@ -5,6 +5,7 @@ and signals record their emissions.
 """
 import sys
 import types
+from datetime import datetime, timezone
 
 import pytest
 
@@ -384,15 +385,108 @@ class TestSendToCloudDestination:
         assert 'reMarkable cloud' in shown[0]
         assert 'desktop app' not in shown[0]
 
-    def test_sync_positions_in_cloud_mode_says_it_is_not_available_yet(self, ui, monkeypatch, desktop_module):
-        monkeypatch.setitem(ui.prefs, 'destination', 'cloud')
-        shown = []
-        monkeypatch.setattr(ui, 'info_dialog', lambda gui, title, text, show: shown.append((title, text)))
+    def test_a_cloud_send_keeps_the_page_count_of_the_pdf_by_document_id(self, ui, monkeypatch):
+        monkeypatch.setitem(ui.prefs, 'cloud_page_counts', {'old': 10})
         action = make_action(ui, FakeDb(False))
-        action.gui = None
 
-        action.sync_positions()
+        action._on_send_book_finished(True, 'sent', {'uuid': 'uuid-1', 'pages': 168}, 7)
 
+        assert action._db.written == [('#rm_uuid', {7: 'uuid-1'})]
+        assert ui.prefs['cloud_page_counts'] == {'old': 10, 'uuid-1': 168}
+
+    def test_a_cloud_send_whose_pages_are_unknown_keeps_no_count(self, ui, monkeypatch):
+        monkeypatch.setitem(ui.prefs, 'cloud_page_counts', {})
+        action = make_action(ui, FakeDb(False))
+
+        action._on_send_book_finished(True, 'sent', {'uuid': 'uuid-1', 'pages': None}, 7)
+
+        assert ui.prefs['cloud_page_counts'] == {}
+
+
+WELLS = '27bbe29f-59c7-4122-94bd-605ddde9e639'
+VERNE = '5d1f0a52-3c0e-4b0e-8d6a-1f6c4c3b7a10'
+
+
+class SyncDb:
+    """A library with two books that have a reMarkable id, and their columns."""
+
+    def __init__(self, last_read=None):
+        self.fields = {('#rm_uuid', 1): WELLS, ('#rm_uuid', 2): VERNE, ('#rm_uuid', 3): 'not-in-the-cloud',
+                       ('#last', 1): last_read}
+        self.written = []
+
+    def search(self, query, restriction):
+        return [1, 2, 3]
+
+    def field_for(self, column, book_id):
+        return self.fields.get((column, book_id))
+
+    def set_field(self, column, values):
+        self.written.append((column, values))
+
+
+class TestSyncReadingPositionsFromTheCloud:
+    """Intent: in cloud mode, Sync Reading Positions fills the page, the progress and the
+    last read of each book that Calibre knows from the cloud folder, with the same rule
+    that a newer Calibre date is never overwritten."""
+
+    @pytest.fixture
+    def sync(self, ui, cloud_module, monkeypatch, tmp_path):
+        from fake_rmapi import fixture
+        monkeypatch.setattr(ui, 'prefs', {
+            'destination': 'cloud', 'rmapi_path': '', 'cloud_folder': '/Livres/Science-fiction',
+            'col_rm_uuid': '#rm_uuid', 'col_progress': '#progress', 'col_page': '#page',
+            'col_last_read': '#last', 'cloud_page_counts': {WELLS: 168}})
+        monkeypatch.setattr(ui, 'info_dialog', lambda gui, title, text, show: shown.append((title, text)))
+        monkeypatch.setattr(ui, 'error_dialog', lambda gui, title, text, show: shown.append((title, text)))
+        shown = []
+
+        class Client:
+            def list_documents(self, folder):
+                return cloud_module.parse_documents(fixture('find_with_positions.json'), folder)
+        monkeypatch.setattr(cloud_module, 'make_client', lambda path: Client())
+        monkeypatch.setattr(ui, 'get_remarkable_path', lambda: tmp_path, raising=False)
+
+        def run(db):
+            action = make_action(ui, db)
+            action.gui = types.SimpleNamespace(
+                current_db=types.SimpleNamespace(new_api=db),
+                library_view=types.SimpleNamespace(model=lambda: types.SimpleNamespace(refresh=lambda: None)))
+            action.sync_positions()
+            return shown
+        return run
+
+    def test_page_progress_and_date_are_written_and_a_book_without_page_count_gets_no_percentage(self, ui, sync):
+        db = SyncDb()
+
+        shown = sync(db)
+
+        assert db.written == [
+            ('#progress', {1: 25.0}), ('#page', {1: 42}),
+            ('#last', {1: datetime(2026, 12, 25, 9, 30, 12, tzinfo=timezone.utc)}),
+            ('#page', {2: 120}),
+            ('#last', {2: datetime(2026, 12, 24, 20, 14, 40, tzinfo=timezone.utc)}),
+        ]
         (title, text), = shown
-        assert 'Not Available' in title
-        assert 'desktop app' in text
+        assert title == 'Sync Complete'
+        assert 'Synced reading positions for 2 book(s)' in text
+        assert '1 book(s) not found' in text
+
+    def test_a_newer_calibre_date_is_not_overwritten(self, ui, sync):
+        db = SyncDb(last_read=datetime(2027, 1, 1, tzinfo=timezone.utc))
+
+        sync(db)
+
+        assert [w for w in db.written if w[1].get(1) is not None] == []
+        assert ('#page', {2: 120}) in db.written
+
+    def test_a_cloud_failure_is_shown_and_nothing_is_written(self, ui, sync, cloud_module, monkeypatch):
+        def refuse(path):
+            raise cloud_module.CloudError('unpaired', 'The reMarkable pairing has expired.')
+        monkeypatch.setattr(cloud_module, 'make_client', refuse)
+        db = SyncDb()
+
+        shown = sync(db)
+
+        assert shown == [('reMarkable Cloud', 'The reMarkable pairing has expired.')]
+        assert db.written == []

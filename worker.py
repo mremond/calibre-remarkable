@@ -107,7 +107,8 @@ def process_single_book_cloud(book, folder_path, settings, client, update_existi
     are kept; nothing is ever deleted.
 
     Returns:
-        tuple: (success, message, doc_uuid) - doc_uuid is None on failure
+        tuple: (success, message, sent) - sent is {'uuid', 'pages'} or None on
+        failure; pages is the PDF's page count, None when it cannot be read
     """
     title = book['title']
     temp_dir = None
@@ -117,8 +118,13 @@ def process_single_book_cloud(book, folder_path, settings, client, update_existi
         if error:
             return (False, error, None)
         uuid = client.send_document(pdf_path, title, folder_path, replace=update_existing)
+        try:
+            pages = desktop.get_pdf_page_count(pdf_path)
+        except desktop.PageCountError:
+            pages = None
         return (True, f"Updated '{title}'" if update_existing
-                else f"Successfully sent '{title}' to the reMarkable cloud", uuid)
+                else f"Successfully sent '{title}' to the reMarkable cloud",
+                {'uuid': uuid, 'pages': pages})
     except Exception as e:
         return (False, f'{title}: {str(e)}', None)
     finally:
