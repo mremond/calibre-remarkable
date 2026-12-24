@@ -1,0 +1,112 @@
+name: Calibre watch
+
+# Converts a small book with the plugin's worker on the newest calibre and on the
+# oldest one the plugin declares, so a calibre release that changes the PDF
+# output (as calibre 9.20 did with font sizes) fails here within a week.
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - worker.py
+      - config.py
+      - tests/calibre/**
+      - tests/fixtures/**
+      - .github/workflows/calibre-watch.yml
+
+permissions:
+  contents: read
+
+jobs:
+  convert:
+    name: Calibre ${{ matrix.which }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [newest, oldest supported]
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Pick the calibre version
+        id: version
+        run: |
+          if [ "${{ matrix.which }}" = newest ]; then
+            version=$(curl -fsSL https://code.calibre-ebook.com/latest)
+          else
+            version=$(python3 - <<'PY'
+          import ast
+          for node in ast.walk(ast.parse(open('__init__.py').read())):
+              if isinstance(node, ast.Assign) and node.targets[0].id == 'minimum_calibre_version':
+                  print('.'.join(str(n) for n in ast.literal_eval(node.value)))
+          PY
+            )
+          fi
+          case "$version" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::unexpected calibre version '$version'"; exit 1 ;;
+          esac
+          echo "calibre $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Libraries the bundled Qt needs to start and render PDFs without a display.
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xz-utils libegl1 libopengl0 libgl1 libglx0 libfontconfig1 libxkbcommon0 \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-xkb1 libxcomposite1 libxdamage1 libxi6 \
+            libxrandr2 libxtst6 libnss3 libasound2t64
+
+      - name: Restore calibre
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/calibre-install
+          key: calibre-linux-${{ steps.version.outputs.version }}
+
+      - name: Install calibre
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL https://download.calibre-ebook.com/linux-installer.sh |
+            sh /dev/stdin install_dir="$RUNNER_TEMP/calibre-install" isolated=y \
+              version="${{ steps.version.outputs.version }}"
+
+      # Keeps calibre away from the runner's home folder and from any other install.
+      - name: Point calibre at scratch folders
+        run: |
+          mkdir -p "$RUNNER_TEMP/calibre-config" "$RUNNER_TEMP/calibre-cache" "$RUNNER_TEMP/calibre-tmp"
+          {
+            echo "CALIBRE_CONFIG_DIRECTORY=$RUNNER_TEMP/calibre-config"
+            echo "CALIBRE_CACHE_DIRECTORY=$RUNNER_TEMP/calibre-cache"
+            echo "CALIBRE_TEMP_DIR=$RUNNER_TEMP/calibre-tmp"
+          } >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/calibre-install/calibre" >> "$GITHUB_PATH"
+
+      - name: Check the calibre version
+        run: calibre-debug --version
+
+      # The release zip, not calibre-customize -b, so the tests are not packed.
+      - name: Install the plugin
+        run: |
+          python3 scripts/build_zip.py
+          calibre-customize -a remarkable_sync-*.zip
+          calibre-customize -l | grep -F 'reMarkable Sync'
+
+      - name: Convert the fixture and check the PDFs
+        run: calibre-debug tests/calibre/check_conversion.py -- "$RUNNER_TEMP/pdfs"
+
+      - name: Keep the PDFs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfs-calibre-${{ steps.version.outputs.version }}
+          path: ${{ runner.temp }}/pdfs
+          if-no-files-found: ignore
