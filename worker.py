@@ -12,7 +12,6 @@ import os
 import shutil
 
 from calibre_plugins.remarkable_sync import desktop
-from calibre_plugins.remarkable_sync.cloud import CloudError
 from calibre_plugins.remarkable_sync.util import remove_dir
 
 
@@ -120,8 +119,6 @@ def process_single_book_cloud(book, folder_path, settings, client, update_existi
         uuid = client.send_document(pdf_path, title, folder_path, replace=update_existing)
         return (True, f"Updated '{title}'" if update_existing
                 else f"Successfully sent '{title}' to the reMarkable cloud", uuid)
-    except CloudError as e:
-        return (False, f'{title}: {e}', None)
     except Exception as e:
         return (False, f'{title}: {str(e)}', None)
     finally:
