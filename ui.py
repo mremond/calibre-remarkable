@@ -3,7 +3,7 @@
 
 from datetime import timezone
 
-from PyQt5.Qt import (QMenu, QProgressDialog, Qt,
+from qt.core import (QMenu, QProgressDialog, Qt,
                        QMessageBox, QThread, QFileDialog, pyqtSignal)
 
 from calibre.gui2.actions import InterfaceAction
@@ -270,7 +270,7 @@ class ReMarkableSyncAction(InterfaceAction):
             self.gui
         )
         self._progress.setWindowTitle('reMarkable Sync')
-        self._progress.setWindowModality(Qt.WindowModal)
+        self._progress.setWindowModality(Qt.WindowModality.WindowModal)
         self._progress.setMinimumDuration(0)
         self._progress.setAutoClose(False)
         self._progress.setAutoReset(False)
@@ -319,14 +319,15 @@ class ReMarkableSyncAction(InterfaceAction):
             f"'{title}' already exists on reMarkable.\n\n"
             "Do you want to update it? (Only the PDF will be replaced, "
             "annotations and reading position will be preserved.)",
-            QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
-            QMessageBox.Yes
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Yes
         )
         self._progress.show()
 
-        if reply == QMessageBox.Cancel:
+        if reply == QMessageBox.StandardButton.Cancel:
             self._worker.set_existing_reply('cancel')
-        elif reply == QMessageBox.No:
+        elif reply == QMessageBox.StandardButton.No:
             self._worker.set_existing_reply('skip')
         else:
             self._worker.set_existing_reply('update')
@@ -539,7 +540,7 @@ class ReMarkableSyncAction(InterfaceAction):
             'Exporting books as PDF...', 'Cancel', 0, len(books), self.gui
         )
         self._export_progress.setWindowTitle('reMarkable Sync')
-        self._export_progress.setWindowModality(Qt.WindowModal)
+        self._export_progress.setWindowModality(Qt.WindowModality.WindowModal)
         self._export_progress.setMinimumDuration(0)
         self._export_progress.setAutoClose(False)
         self._export_progress.setAutoReset(False)

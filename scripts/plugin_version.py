@@ -7,7 +7,6 @@ the code, so the tuple must stay a literal. This reader does the same.
 
 import ast
 import os
-import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

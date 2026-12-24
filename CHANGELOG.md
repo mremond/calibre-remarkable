@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The plugin imports Qt from Calibre's `qt.core` module and uses scoped Qt
+  enum names instead of Calibre's PyQt5 compatibility alias.
+
+### Fixed
+
+- An SVG cover is again added as the first page of the PDF. Calibre's
+  `raw_data()` returned it as text, so the cover page was skipped.
+
 ## [1.1.0] - 2026-12-24
 
 ### Added
