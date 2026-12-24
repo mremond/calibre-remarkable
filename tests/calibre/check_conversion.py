@@ -4,9 +4,10 @@ Run it with calibre's interpreter, with the plugin installed:
 
     calibre-debug tests/calibre/check_conversion.py -- OUTPUT_DIR
 
-It calls worker.convert_epub_to_pdf the way the plugin's worker process does,
-for the Paper Pro Move page size and the default margins, at 24 px and 17 px,
-and writes the PDFs to OUTPUT_DIR. Exit status 1 means a check failed.
+It calls convert.convert_epub_to_pdf the way the plugin's worker process does,
+with the plugin's conversion settings for the Paper Pro Move page size and the
+default margins, at 24 px and 17 px, and writes the PDFs to OUTPUT_DIR. Exit
+status 1 means a check failed.
 """
 import os
 import shutil
@@ -18,8 +19,6 @@ from collections import Counter
 HERE = os.path.dirname(os.path.abspath(__file__))
 EPUB = os.path.join(HERE, '..', 'fixtures', 'time-machine-excerpt.epub')
 
-# The plugin's defaults for margins, in points; see ConfigWidget.
-MARGINS = dict(margin_left=15, margin_right=15, margin_top=45, margin_bottom=35)
 BODY_PT_AT_24_PX = 18.0  # 24 px at 96 px per inch is 18 pt
 # Calibre 6.19 renders 24 px as 17.4 pt, 3% under the 18.0 pt of 9.21; a margin of
 # 1 pt keeps that floor green and still fails on the 12 pt of the calibre 9.20 bug.
@@ -36,9 +35,12 @@ def fail(message):
 
 
 def convert(font_size, out_dir):
-    from calibre_plugins.remarkable_sync.worker import convert_epub_to_pdf
-    result = convert_epub_to_pdf(os.path.abspath(EPUB), 'fixture-%dpx' % font_size,
-                                 device_type='rmpp_move', font_size=float(font_size), **MARGINS)
+    from calibre_plugins.remarkable_sync.config import conversion_settings
+    from calibre_plugins.remarkable_sync.convert import convert_epub_to_pdf
+    # The footer is left out: the checks read only the body text and the cover.
+    settings = dict(conversion_settings(), device_type='rmpp_move',
+                    font_size=float(font_size), footer_template='')
+    result = convert_epub_to_pdf(os.path.abspath(EPUB), 'fixture-%dpx' % font_size, settings)
     if not result['success']:
         fail('conversion at %d px failed:\n%s' % (font_size, result['error']))
         return None

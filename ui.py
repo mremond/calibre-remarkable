@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
+import os
 import traceback
 from datetime import timezone
 
@@ -10,40 +11,28 @@ from qt.core import (QMenu, QProgressDialog, Qt,
 from calibre.gui2.actions import InterfaceAction
 from calibre.gui2 import error_dialog, info_dialog
 
-from calibre_plugins.remarkable_sync.main import get_book_path
-from calibre_plugins.remarkable_sync.config import prefs
+from calibre_plugins.remarkable_sync.config import prefs, conversion_settings
+from calibre_plugins.remarkable_sync.util import debug_log
 
 
-def debug_log(message, with_traceback=False):
-    from calibre_plugins.remarkable_sync.remarkable import debug_log as log
-    log(message, with_traceback)
+class BookRunner(QThread):
+    """Runs a job on each book in a worker thread and reports each result.
 
-
-class SendWorkerThread(QThread):
-    """Worker thread for sending books to reMarkable without blocking the UI."""
+    job(runner, index, book) returns (success, message, result) for that book,
+    or None to end the run. A job reports progress through progress_update and
+    asks the main thread about an existing document with ask_existing_reply().
+    """
 
     progress_update = pyqtSignal(int, str)  # (index, label_text)
-    book_finished = pyqtSignal(bool, str, object, int)  # (success, message, doc_uuid, book_id)
+    book_finished = pyqtSignal(bool, str, object, int)  # (success, message, result, book_id)
     ask_existing = pyqtSignal(int, str, dict)  # (index, title, existing_doc)
     all_done = pyqtSignal()
 
-    def __init__(self, books, folder_uuid, device_type, font_family, font_size,
-                 line_height, margin_left, margin_right, margin_top, margin_bottom,
-                 footer_template, auto_convert):
+    def __init__(self, books, job, what):
         QThread.__init__(self)
         self.books = books
-        self.folder_uuid = folder_uuid
-        self.device_type = device_type
-        self.font_family = font_family
-        self.font_size = font_size
-        self.line_height = line_height
-        self.margin_left = margin_left
-        self.margin_right = margin_right
-        self.margin_top = margin_top
-        self.margin_bottom = margin_bottom
-        self.footer_template = footer_template
-        self.auto_convert = auto_convert
-
+        self._job = job
+        self._what = what  # 'send' or 'export', for the debug log
         self._cancelled = False
         self._existing_reply = None  # Set by main thread via slot
         self._waiting_for_reply = False
@@ -56,13 +45,34 @@ class SendWorkerThread(QThread):
         self._existing_reply = reply
         self._waiting_for_reply = False
 
-    def run(self):
-        from calibre_plugins.remarkable_sync.worker import process_single_book, check_existing_document
+    def ask_existing_reply(self, index, title, existing_doc):
+        """Ask the main thread what to do about an existing document, and wait.
 
+        Called from the worker thread. Returns 'update', 'skip' or 'cancel'.
+        """
+        self._waiting_for_reply = True
+        self._existing_reply = None
+        self.ask_existing.emit(index, title, existing_doc)
+        while self._waiting_for_reply and not self._cancelled:
+            self.msleep(50)
+        if self._cancelled:
+            return 'cancel'
+        return self._existing_reply
+
+    def run(self):
         try:
-            self._process_books(process_single_book, check_existing_document)
+            for i, book in enumerate(self.books):
+                if self._cancelled:
+                    break
+                outcome = self._job(self, i, book)
+                if outcome is None:
+                    break
+                success, message, result = outcome
+                self.book_finished.emit(success, message, result, book['book_id'])
+                if self._cancelled:
+                    break
         except Exception:
-            debug_log('the send worker stopped on an error', True)
+            debug_log('the %s worker stopped on an error' % self._what, True)
             self.book_finished.emit(False, 'Unexpected error: ' + traceback.format_exc().strip().splitlines()[-1],
                                     None, -1)
         finally:
@@ -70,109 +80,56 @@ class SendWorkerThread(QThread):
             # dialog from all_done, so it must fire whatever happened above.
             self.all_done.emit()
 
-    def _process_books(self, process_single_book, check_existing_document):
-        for i, book in enumerate(self.books):
-            if self._cancelled:
-                break
 
-            title = book['title']
-            self.progress_update.emit(i, f"Checking ({i+1}/{len(self.books)}): {title}")
+def _send_book(runner, index, book, folder_uuid, settings):
+    """Send one book. When it is already on the reMarkable, the main thread decides.
 
-            # Check if document already exists
-            update_existing = False
-            existing_uuid = None
-            existing_doc = check_existing_document(title, self.folder_uuid)
+    Returns (success, message, doc_uuid), or None when the run is cancelled.
+    """
+    from calibre_plugins.remarkable_sync.desktop import find_existing_document
+    from calibre_plugins.remarkable_sync.worker import process_single_book
 
-            if existing_doc:
-                # Ask the main thread what to do
-                self._waiting_for_reply = True
-                self._existing_reply = None
-                self.ask_existing.emit(i, title, existing_doc)
+    title = book['title']
+    total = len(runner.books)
+    runner.progress_update.emit(index, f"Checking ({index+1}/{total}): {title}")
+    existing_doc = find_existing_document(title, folder_uuid)
 
-                # Wait for the main thread to respond
-                while self._waiting_for_reply and not self._cancelled:
-                    self.msleep(50)
+    update_existing = False
+    existing_uuid = None
+    if existing_doc:
+        reply = runner.ask_existing_reply(index, title, existing_doc)
+        if reply == 'cancel':
+            return None
+        if reply == 'skip':
+            return (False, 'skipped', None)
+        update_existing = True
+        existing_uuid = existing_doc['uuid']
 
-                if self._cancelled:
-                    break
-
-                reply = self._existing_reply
-                if reply == 'cancel':
-                    break
-                elif reply == 'skip':
-                    self.book_finished.emit(False, 'skipped', None, book['book_id'])
-                    continue
-                else:  # 'update'
-                    update_existing = True
-                    existing_uuid = existing_doc['uuid']
-
-            self.progress_update.emit(i, f"Processing ({i+1}/{len(self.books)}): {title}")
-
-            success, message, doc_uuid = process_single_book(
-                book, self.folder_uuid, self.device_type, self.font_family,
-                self.font_size, self.line_height,
-                self.margin_left, self.margin_right, self.margin_top, self.margin_bottom,
-                self.footer_template, self.auto_convert,
-                update_existing=update_existing, existing_uuid=existing_uuid
-            )
-
-            self.book_finished.emit(success, message, doc_uuid, book['book_id'])
-
-            if self._cancelled:
-                break
+    runner.progress_update.emit(index, f"Processing ({index+1}/{total}): {title}")
+    return process_single_book(book, folder_uuid, settings,
+                               update_existing=update_existing, existing_uuid=existing_uuid)
 
 
-class ExportWorkerThread(QThread):
-    """Worker thread for exporting books as PDF without blocking the UI."""
+def _export_book(runner, index, book, output_dir, settings):
+    """Export one book as a PDF into output_dir. Returns (success, message, path)."""
+    from calibre_plugins.remarkable_sync.worker import export_single_book
 
-    progress_update = pyqtSignal(int, str)
-    book_finished = pyqtSignal(bool, str, str)  # (success, message, output_path)
-    all_done = pyqtSignal()
+    runner.progress_update.emit(index, f"Processing ({index+1}/{len(runner.books)}): {book['title']}")
+    return export_single_book(book, output_dir, settings)
 
-    def __init__(self, books, output_dir, device_type, font_family, font_size,
-                 line_height, margin_left, margin_right, margin_top, margin_bottom,
-                 footer_template, auto_convert):
-        QThread.__init__(self)
-        self.books = books
-        self.output_dir = output_dir
-        self.device_type = device_type
-        self.font_family = font_family
-        self.font_size = font_size
-        self.line_height = line_height
-        self.margin_left = margin_left
-        self.margin_right = margin_right
-        self.margin_top = margin_top
-        self.margin_bottom = margin_bottom
-        self.footer_template = footer_template
-        self.auto_convert = auto_convert
-        self._cancelled = False
 
-    def cancel(self):
-        self._cancelled = True
+def _book_file(db, book_id):
+    """The file to send for a book: its EPUB, else its PDF.
 
-    def run(self):
-        from calibre_plugins.remarkable_sync.worker import export_single_book
-
-        try:
-            for i, book in enumerate(self.books):
-                if self._cancelled:
-                    break
-
-                title = book['title']
-                self.progress_update.emit(i, f"Processing ({i+1}/{len(self.books)}): {title}")
-
-                success, message, output_path = export_single_book(
-                    book, self.output_dir, self.device_type, self.font_family,
-                    self.font_size, self.line_height,
-                    self.margin_left, self.margin_right, self.margin_top, self.margin_bottom,
-                    self.footer_template, self.auto_convert,
-                )
-                self.book_finished.emit(success, message, output_path or '')
-        except Exception:
-            debug_log('the export worker stopped on an error', True)
-            self.book_finished.emit(False, 'Unexpected error: ' + traceback.format_exc().strip().splitlines()[-1], '')
-        finally:
-            self.all_done.emit()
+    An EPUB is preferred so the plugin can make a reMarkable-tuned PDF from it.
+    Returns (format_name, file_path), or (None, None) when there is neither.
+    """
+    for fmt_name in ('EPUB', 'PDF'):
+        if db.has_format(book_id, fmt_name):
+            path = db.format_abspath(book_id, fmt_name)
+            if path and os.path.exists(path):
+                return (fmt_name, path)
+    return (None, None)
 
 
 class ReMarkableSyncAction(InterfaceAction):
@@ -231,7 +188,7 @@ class ReMarkableSyncAction(InterfaceAction):
 
     def send_to_remarkable(self):
         """Send selected books to reMarkable"""
-        from calibre_plugins.remarkable_sync.remarkable import (
+        from calibre_plugins.remarkable_sync.app import (
             check_remarkable_app_installed, is_remarkable_app_running,
             stop_remarkable_app
         )
@@ -268,33 +225,22 @@ class ReMarkableSyncAction(InterfaceAction):
                 'nothing was sent. Quit the reMarkable app and try again.',
                 show=True)
 
-        # Get settings
-        folder_uuid = prefs.get('default_folder_uuid', '')
-        device_type = prefs.get('device_type', 'rmpp')
-        font_family = prefs.get('pdf_font_family', '')
-        font_size = prefs.get('pdf_font_size', 12.0)
-        line_height = prefs.get('pdf_line_height', 125)
-        margin_left = prefs.get('pdf_margin_left', 15)
-        margin_right = prefs.get('pdf_margin_right', 15)
-        margin_top = prefs.get('pdf_margin_top', 45)
-        margin_bottom = prefs.get('pdf_margin_bottom', 35)
-        footer_template = prefs.get('pdf_footer_template', '')
-        auto_convert = prefs.get('auto_convert_epub', True)
+        folder_uuid = prefs['default_folder_uuid']
+        settings = conversion_settings()
+        self._start_run(
+            books, lambda runner, i, book: _send_book(runner, i, book, folder_uuid, settings),
+            'send', 'Sending books to reMarkable...',
+            self._on_send_book_finished, self._on_all_done)
 
-        # Track results
+    def _start_run(self, books, job, what, label, on_book_finished, on_done):
+        """Open the progress dialog and start a BookRunner over *books*."""
         self._success_count = 0
         self._error_count = 0
         self._skip_count = 0
         self._uuid_save_failures = 0
         self._messages = []
 
-        # Create progress dialog
-        self._progress = QProgressDialog(
-            'Sending books to reMarkable...',
-            'Cancel',
-            0, len(books),
-            self.gui
-        )
+        self._progress = QProgressDialog(label, 'Cancel', 0, len(books), self.gui)
         self._progress.setWindowTitle('reMarkable Sync')
         self._progress.setWindowModality(Qt.WindowModality.WindowModal)
         self._progress.setMinimumDuration(0)
@@ -302,16 +248,11 @@ class ReMarkableSyncAction(InterfaceAction):
         self._progress.setAutoReset(False)
         self._progress.show()
 
-        # Create and start worker thread
-        self._worker = SendWorkerThread(
-            books, folder_uuid, device_type, font_family, font_size, line_height,
-            margin_left, margin_right, margin_top, margin_bottom,
-            footer_template, auto_convert
-        )
+        self._worker = BookRunner(books, job, what)
         self._worker.progress_update.connect(self._on_progress_update)
-        self._worker.book_finished.connect(self._on_book_finished)
+        self._worker.book_finished.connect(on_book_finished)
         self._worker.ask_existing.connect(self._on_ask_existing)
-        self._worker.all_done.connect(self._on_all_done)
+        self._worker.all_done.connect(on_done)
         self._progress.canceled.connect(self._worker.cancel)
         self._worker.start()
 
@@ -319,14 +260,19 @@ class ReMarkableSyncAction(InterfaceAction):
         self._progress.setValue(index)
         self._progress.setLabelText(label_text)
 
-    def _on_book_finished(self, success, message, doc_uuid, book_id):
+    def _tally(self, success, message):
         if message == 'skipped':
             self._skip_count += 1
-            return
-
-        if success:
+        elif success:
             self._success_count += 1
-            col_rm_uuid = prefs.get('col_rm_uuid', '')
+        else:
+            self._error_count += 1
+            self._messages.append(message)
+
+    def _on_send_book_finished(self, success, message, doc_uuid, book_id):
+        self._tally(success, message)
+        if success:
+            col_rm_uuid = prefs['col_rm_uuid']
             if col_rm_uuid and doc_uuid:
                 try:
                     self._db.set_field(col_rm_uuid, {book_id: doc_uuid})
@@ -334,9 +280,6 @@ class ReMarkableSyncAction(InterfaceAction):
                     self._uuid_save_failures += 1
                     debug_log('could not save the reMarkable id of book %s in column %s'
                               % (book_id, col_rm_uuid), True)
-        else:
-            self._error_count += 1
-            self._messages.append(message)
 
     def _on_ask_existing(self, index, title, existing_doc):
         """Handle existing document question on main thread."""
@@ -360,13 +303,16 @@ class ReMarkableSyncAction(InterfaceAction):
         else:
             self._worker.set_existing_reply('update')
 
-    def _on_all_done(self):
-        """Handle completion of all book processing."""
-        from calibre_plugins.remarkable_sync.remarkable import start_remarkable_app
-        from calibre_plugins.remarkable_sync.worker import build_send_summary
-
+    def _close_progress(self):
         self._progress.setValue(self._progress.maximum())
         self._progress.close()
+
+    def _on_all_done(self):
+        """Handle completion of all book processing."""
+        from calibre_plugins.remarkable_sync.app import start_remarkable_app
+        from calibre_plugins.remarkable_sync.worker import build_send_summary
+
+        self._close_progress()
 
         success_count = self._success_count
         error_count = self._error_count
@@ -391,10 +337,10 @@ class ReMarkableSyncAction(InterfaceAction):
 
     def sync_positions(self):
         """Sync reading positions from reMarkable to Calibre custom columns"""
-        from calibre_plugins.remarkable_sync.remarkable import get_all_documents_with_progress
+        from calibre_plugins.remarkable_sync.desktop import get_all_documents_with_progress
 
         # UUID column is required for sync
-        col_rm_uuid = prefs.get('col_rm_uuid', '')
+        col_rm_uuid = prefs['col_rm_uuid']
         if not col_rm_uuid:
             return error_dialog(
                 self.gui, 'UUID Column Required',
@@ -403,9 +349,9 @@ class ReMarkableSyncAction(InterfaceAction):
                 show=True
             )
 
-        col_progress = prefs.get('col_progress', '')
-        col_page = prefs.get('col_page', '')
-        col_last_read = prefs.get('col_last_read', '')
+        col_progress = prefs['col_progress']
+        col_page = prefs['col_page']
+        col_last_read = prefs['col_last_read']
 
         if not any([col_progress, col_page, col_last_read]):
             return error_dialog(
@@ -415,7 +361,7 @@ class ReMarkableSyncAction(InterfaceAction):
             )
 
         # Get documents from the configured reMarkable folder only
-        folder_uuid = prefs.get('default_folder_uuid', '')
+        folder_uuid = prefs['default_folder_uuid']
         rm_documents = get_all_documents_with_progress(folder_uuid)
         if not rm_documents:
             return info_dialog(
@@ -495,12 +441,11 @@ class ReMarkableSyncAction(InterfaceAction):
     def _collect_books(self, ids):
         """Build the list of book dicts consumed by the worker threads."""
         from calibre_plugins.remarkable_sync.worker import choose_document_name
-        from calibre_plugins.remarkable_sync.config import prefs
         template = prefs['filename_template']
         books = []
         for book_id in ids:
             mi = self._db.get_metadata(book_id)
-            fmt, path = get_book_path(self._db, book_id)
+            fmt, path = _book_file(self._db, book_id)
             if not (fmt and path):
                 continue
 
@@ -536,68 +481,29 @@ class ReMarkableSyncAction(InterfaceAction):
         if not output_dir:
             return
 
-        device_type = prefs.get('device_type', 'rmpp')
-        font_family = prefs.get('pdf_font_family', '')
-        font_size = prefs.get('pdf_font_size', 12.0)
-        line_height = prefs.get('pdf_line_height', 125)
-        margin_left = prefs.get('pdf_margin_left', 15)
-        margin_right = prefs.get('pdf_margin_right', 15)
-        margin_top = prefs.get('pdf_margin_top', 45)
-        margin_bottom = prefs.get('pdf_margin_bottom', 35)
-        footer_template = prefs.get('pdf_footer_template', '')
-        auto_convert = prefs.get('auto_convert_epub', True)
+        self._output_dir = output_dir
+        settings = conversion_settings()
+        self._start_run(
+            books, lambda runner, i, book: _export_book(runner, i, book, output_dir, settings),
+            'export', 'Exporting books as PDF...',
+            self._on_export_book_finished, self._on_export_done)
 
-        self._export_success = 0
-        self._export_errors = 0
-        self._export_messages = []
-        self._export_output_dir = output_dir
-
-        self._export_progress = QProgressDialog(
-            'Exporting books as PDF...', 'Cancel', 0, len(books), self.gui
-        )
-        self._export_progress.setWindowTitle('reMarkable Sync')
-        self._export_progress.setWindowModality(Qt.WindowModality.WindowModal)
-        self._export_progress.setMinimumDuration(0)
-        self._export_progress.setAutoClose(False)
-        self._export_progress.setAutoReset(False)
-        self._export_progress.show()
-
-        self._export_worker = ExportWorkerThread(
-            books, output_dir, device_type, font_family, font_size, line_height,
-            margin_left, margin_right, margin_top, margin_bottom,
-            footer_template, auto_convert,
-        )
-        self._export_worker.progress_update.connect(self._on_export_progress)
-        self._export_worker.book_finished.connect(self._on_export_book_finished)
-        self._export_worker.all_done.connect(self._on_export_done)
-        self._export_progress.canceled.connect(self._export_worker.cancel)
-        self._export_worker.start()
-
-    def _on_export_progress(self, index, label_text):
-        self._export_progress.setValue(index)
-        self._export_progress.setLabelText(label_text)
-
-    def _on_export_book_finished(self, success, message, output_path):
-        if success:
-            self._export_success += 1
-        else:
-            self._export_errors += 1
-            self._export_messages.append(message)
+    def _on_export_book_finished(self, success, message, output_path, book_id):
+        self._tally(success, message)
 
     def _on_export_done(self):
-        self._export_progress.setValue(self._export_progress.maximum())
-        self._export_progress.close()
+        self._close_progress()
 
-        if self._export_success > 0:
-            msg = (f"Exported {self._export_success} PDF(s) to\n"
-                   f"{self._export_output_dir}")
-            if self._export_errors > 0:
-                msg += (f"\n\nFailed to export {self._export_errors} book(s):\n"
-                        + "\n".join(self._export_messages[:5]))
+        if self._success_count > 0:
+            msg = (f"Exported {self._success_count} PDF(s) to\n"
+                   f"{self._output_dir}")
+            if self._error_count > 0:
+                msg += (f"\n\nFailed to export {self._error_count} book(s):\n"
+                        + "\n".join(self._messages[:5]))
             info_dialog(self.gui, 'Export Complete', msg, show=True)
-        elif self._export_errors > 0:
+        elif self._error_count > 0:
             error_dialog(
                 self.gui, 'Export Failed',
-                "No books were exported.\n\n" + "\n".join(self._export_messages[:5]),
+                "No books were exported.\n\n" + "\n".join(self._messages[:5]),
                 show=True
             )

@@ -56,6 +56,27 @@ def get_device_page_size(device_type):
     _, width_px, height_px, dpi = REMARKABLE_DEVICES[device_type]
     return (width_px, height_px)
 
+
+def conversion_settings():
+    """The ten conversion settings, read from prefs, as one dict.
+
+    The dict goes from the UI through the send and export threads to
+    convert.convert_epub_to_pdf. Defaults come only from prefs.defaults, which
+    JSONConfig returns for a key that was never saved.
+    """
+    return {
+        'device_type': prefs['device_type'],
+        'font_family': prefs['pdf_font_family'],
+        'font_size': prefs['pdf_font_size'],
+        'line_height': prefs['pdf_line_height'],
+        'margin_left': prefs['pdf_margin_left'],
+        'margin_right': prefs['pdf_margin_right'],
+        'margin_top': prefs['pdf_margin_top'],
+        'margin_bottom': prefs['pdf_margin_bottom'],
+        'footer_template': prefs['pdf_footer_template'],
+        'auto_convert': prefs['auto_convert_epub'],
+    }
+
 class ConfigWidget(QWidget):
     
     def __init__(self):
@@ -250,7 +271,7 @@ class ConfigWidget(QWidget):
     
     def refresh_folders(self):
         """Refresh folder list from reMarkable"""
-        from calibre_plugins.remarkable_sync.remarkable import get_all_folders
+        from calibre_plugins.remarkable_sync.desktop import get_all_folders
 
         self.folder_combo.clear()
         self.folder_combo.addItem('Root', '')
@@ -280,7 +301,7 @@ class ConfigWidget(QWidget):
             combo.clear()
             combo.addItem('(None)', '')
 
-            current_value = prefs.get(pref_key, '')
+            current_value = prefs[pref_key]
             current_index = 0
 
             for col_name, col_meta in custom_columns.items():

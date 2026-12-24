@@ -74,11 +74,13 @@ Paper Pro Move** (full-bleed cover, configured typography and margins).
 ```
 remarkable-sync/
 ├── __init__.py      # Plugin entry point (InterfaceActionBase)
-├── ui.py            # Menu actions and user interface
-├── main.py          # Book path utilities
-├── worker.py        # Conversion and sending logic (runs in background)
-├── remarkable.py    # reMarkable file format handling
-├── config.py        # Settings UI and preferences
+├── ui.py            # Menu actions, progress dialogs and worker threads
+├── worker.py        # Sending and exporting one book at a time (runs in background)
+├── convert.py       # EPUB to PDF conversion and cover page (runs in its own process)
+├── desktop.py       # reMarkable desktop app's document files
+├── app.py           # Finds, quits and starts the reMarkable desktop app
+├── util.py          # Debug log and temporary folder helpers
+├── config.py        # Settings UI, preferences and conversion settings
 ├── images/          # Plugin icons
 ├── scripts/         # Build, version bump and release notes helpers
 ├── CHANGELOG.md     # Release notes, one section per version
@@ -137,7 +139,7 @@ python -m pytest
 The same checks run on every pull request.
 
 A separate workflow, *Calibre watch*, installs calibre on Linux every week (and
-on pull requests that touch `worker.py` or `config.py`) and converts
+on pull requests that touch `convert.py`, `util.py` or `config.py`) and converts
 `tests/fixtures/time-machine-excerpt.epub` with the plugin, on the newest
 calibre and on the oldest one the plugin declares. It checks the cover page,
 the 18 pt body text at 24 px and the page counts at 24 px and 17 px. To run the
