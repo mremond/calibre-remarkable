@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An optional document name template setting (for example `{authors} - {title}`)
+  to name documents on the reMarkable. Empty keeps the current naming. Based on
+  the idea in pull request #5 by @ozspeed.
+
 ### Changed
 
 - The plugin imports Qt from Calibre's `qt.core` module and uses scoped Qt

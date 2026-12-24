@@ -481,7 +481,9 @@ class ReMarkableSyncAction(InterfaceAction):
 
     def _collect_books(self, ids):
         """Build the list of book dicts consumed by the worker threads."""
-        from calibre_plugins.remarkable_sync.worker import build_display_title
+        from calibre_plugins.remarkable_sync.worker import choose_document_name
+        from calibre_plugins.remarkable_sync.config import prefs
+        template = prefs['filename_template']
         books = []
         for book_id in ids:
             mi = self._db.get_metadata(book_id)
@@ -490,7 +492,8 @@ class ReMarkableSyncAction(InterfaceAction):
                 continue
 
             author = mi.authors[0] if mi.authors else None
-            display_title = build_display_title(mi.title, author, mi.series, mi.series_index)
+            display_title = choose_document_name(
+                template, mi, mi.title, author, mi.series, mi.series_index)
 
             books.append({
                 'book_id': book_id,

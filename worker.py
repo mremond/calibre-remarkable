@@ -507,6 +507,28 @@ def build_display_title(title, author, series, series_index):
     return display_title
 
 
+def choose_document_name(template, mi, title, author, series, series_index, formatter=None):
+    """Return the document name for a book.
+
+    An empty *template* keeps build_display_title. Otherwise the calibre
+    template is evaluated with unsafe_format, because safe_format swallows
+    every error and returns the error text, which would become the name.
+    Any exception or empty result falls back to build_display_title.
+    """
+    fallback = build_display_title(title, author, series, series_index)
+    if not template or not template.strip():
+        return fallback
+    try:
+        if formatter is None:
+            from calibre.ebooks.metadata.book.formatter import SafeFormat
+            formatter = SafeFormat()
+        name = formatter.unsafe_format(template, mi, mi)
+    except Exception:
+        return fallback
+    name = (name or '').strip()
+    return name or fallback
+
+
 _FILENAME_FORBIDDEN = '<>:"/\\|?*'
 
 

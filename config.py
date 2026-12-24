@@ -3,7 +3,7 @@
 
 from qt.core import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
                       QCheckBox, QSpinBox, QGroupBox, QPushButton,
-                      QFontDatabase)
+                      QFontDatabase, QLineEdit)
 
 from calibre.utils.config import JSONConfig
 
@@ -15,6 +15,7 @@ prefs.defaults['default_folder_uuid'] = ''
 prefs.defaults['default_folder_name'] = 'Root'
 prefs.defaults['device_type'] = 'rmpp'  # Default to Paper Pro
 prefs.defaults['auto_convert_epub'] = True
+prefs.defaults['filename_template'] = ''  # Empty keeps the built-in naming
 prefs.defaults['pdf_font_family'] = ''  # Empty means use default
 prefs.defaults['pdf_font_size'] = 24.0  # In pixels (matching manual conversion)
 prefs.defaults['pdf_line_height'] = 125  # percentage
@@ -92,6 +93,26 @@ class ConfigWidget(QWidget):
 
         folder_group.setLayout(folder_layout)
         self.layout.addWidget(folder_group)
+
+        # Document naming
+        naming_group = QGroupBox('Document Naming')
+        naming_layout = QVBoxLayout()
+        naming_layout.addWidget(QLabel('Document name template (optional):'))
+        self.filename_template = QLineEdit()
+        self.filename_template.setText(prefs['filename_template'])
+        self.filename_template.setPlaceholderText('{authors} - {title}')
+        self.filename_template.setToolTip(
+            'A calibre template, for example {authors} - {title}. '
+            'Leave empty to keep the current naming.')
+        naming_layout.addWidget(self.filename_template)
+        naming_help = QLabel(
+            'A calibre template such as {authors} - {title}. Leave empty to keep '
+            'the current naming (Series-Number Title - Author). Books already '
+            'sent under another name will be sent again as new documents.')
+        naming_help.setWordWrap(True)
+        naming_layout.addWidget(naming_help)
+        naming_group.setLayout(naming_layout)
+        self.layout.addWidget(naming_group)
 
         # Conversion settings
         conversion_group = QGroupBox('PDF Conversion Settings')
@@ -283,6 +304,7 @@ class ConfigWidget(QWidget):
             prefs['pdf_font_family'] = ''
         else:
             prefs['pdf_font_family'] = font_text
+        prefs['filename_template'] = self.filename_template.text().strip()
         prefs['pdf_font_size'] = self.font_size.currentData()
         prefs['pdf_line_height'] = self.line_height.value()
         prefs['pdf_margin_left'] = self.margin_left.value()

@@ -167,6 +167,7 @@ Available settings:
 - **Upload Settings**
   - Default folder on reMarkable (with pinned folders marked 📌)
   - Device type (reMarkable 2, Paper Pro, Paper Pro Move) — controls the PDF page size
+  - Document name template (optional) — see [Document Naming](#document-naming)
 - **PDF Conversion Settings**
   - Auto-convert EPUB to PDF
   - Font family (any installed system font, or system default)
@@ -230,6 +231,19 @@ Examples:
 - `The Martian - Andy Weir` (no series)
 
 This naming convention helps organize books on reMarkable and makes series sort correctly.
+
+### Custom name template
+
+Since the tablet sorts documents only by name, you can set a calibre template
+in **Customize plugin → Document Naming**. For example, `{authors} - {title}`
+names a book `Frank Herbert - Dune`. Any calibre template works, including
+`{series}` and `{series_index}`. Leave the field empty to keep the naming above.
+If the template is invalid or produces an empty name, the plugin uses the
+naming above for that book.
+
+Changing the template changes the names of future uploads only. A book already
+sent under the old name is not matched under the new one, so sending it again
+creates a second document instead of offering to update the first.
 
 ## EPUB Conversion
 
