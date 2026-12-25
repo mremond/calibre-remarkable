@@ -6,10 +6,12 @@ Run it with calibre's interpreter, with the plugin installed:
 
 It calls convert.convert_epub_to_pdf the way the plugin's worker process does,
 with the plugin's conversion settings for the Paper Pro Move page size and the
-default margins, at 24 px and 17 px, and writes the PDFs to OUTPUT_DIR. Exit
+default margins: the Time Machine fixture at 24 px and 17 px, and the Google
+Docs fixture with a configured font. It writes the PDFs to OUTPUT_DIR. Exit
 status 1 means a check failed.
 """
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -17,7 +19,14 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-EPUB = os.path.join(HERE, '..', 'fixtures', 'time-machine-excerpt.epub')
+FIXTURES = os.path.join(HERE, '..', 'fixtures')
+EPUB = os.path.join(FIXTURES, 'time-machine-excerpt.epub')
+GOOGLE_DOCS_EPUB = os.path.join(FIXTURES, 'google-docs-excerpt.epub')
+sys.path.insert(0, FIXTURES)
+from build_fixture import GOOGLE_DOCS_CODE_RUN
+
+# Calibre bundles the Liberation fonts, so this font is found on every computer.
+CONFIGURED_FONT = 'Liberation Serif'
 
 BODY_PT_AT_24_PX = 18.0  # 24 px at 96 px per inch is 18 pt
 # Calibre 6.19 renders 24 px as 17.4 pt, 3% under the 18.0 pt of 9.21; a margin of
@@ -34,17 +43,18 @@ def fail(message):
     print('FAIL: ' + message)
 
 
-def convert(font_size, out_dir):
+def convert(epub, name, out_dir, **settings):
+    """Convert *epub* to OUT_DIR/name.pdf with the plugin's settings and the
+    given changes, and return the path, or None if the conversion failed."""
     from calibre_plugins.remarkable_sync.config import conversion_settings
     from calibre_plugins.remarkable_sync.convert import convert_epub_to_pdf
     # The footer is left out: the checks read only the body text and the cover.
-    settings = dict(conversion_settings(), device_type='rmpp_move',
-                    font_size=float(font_size), footer_template='')
-    result = convert_epub_to_pdf(os.path.abspath(EPUB), 'fixture-%dpx' % font_size, settings)
+    settings = dict(conversion_settings(), device_type='rmpp_move', footer_template='', **settings)
+    result = convert_epub_to_pdf(os.path.abspath(epub), name, settings)
     if not result['success']:
-        fail('conversion at %d px failed:\n%s' % (font_size, result['error']))
+        fail('conversion of %s failed:\n%s' % (name, result['error']))
         return None
-    pdf = os.path.join(out_dir, 'fixture-%dpx.pdf' % font_size)
+    pdf = os.path.join(out_dir, name + '.pdf')
     shutil.copy(result['pdf_path'], pdf)
     return pdf
 
@@ -105,12 +115,40 @@ def font_sizes(root, scale):
     return chars
 
 
+def check_google_docs_fonts(out_dir):
+    """Text that a Google Docs export sets in spans naming its body font comes
+    out in the configured font, as paragraphs do, and its run in a code font
+    keeps that font (the intent of the fix for mixed fonts in such books)."""
+    pdf = convert(GOOGLE_DOCS_EPUB, 'google-docs', out_dir, font_family=CONFIGURED_FONT)
+    if pdf is None:
+        return
+    root = pdftohtml_xml(pdf)
+    # pdftohtml names a font by its PostScript name, after a subset tag such
+    # as ABCDEF+, for example LiberationSerif-Italic.
+    families = {f.get('id'): re.sub(r'^[A-Z]{6}\+', '', f.get('family')) for f in root.iter('fontspec')}
+    chars = Counter()
+    code = ''
+    for text in root.iter('text'):
+        family = families[text.get('font')]
+        content = ''.join(text.itertext())
+        chars[family] += len(content.strip())
+        if family.startswith('LiberationMono'):
+            code += content.strip()
+    print('Google Docs fixture: characters per font: %s' % dict(sorted(chars.items())))
+    configured = CONFIGURED_FONT.replace(' ', '')
+    others = {f: n for f, n in chars.items() if n and not f.startswith((configured, 'LiberationMono'))}
+    if others:
+        fail('%s: text in fonts other than %s and the code font: %s' % (pdf, CONFIGURED_FONT, others))
+    if code != GOOGLE_DOCS_CODE_RUN:
+        fail('%s: the text in Liberation Mono is %r, not the code run %r' % (pdf, code, GOOGLE_DOCS_CODE_RUN))
+
+
 def main():
     out_dir = os.path.abspath(sys.argv[-1])
     os.makedirs(out_dir, exist_ok=True)
     pdfs = {}
     for size in (24, 17):
-        pdfs[size] = convert(size, out_dir)
+        pdfs[size] = convert(EPUB, 'fixture-%dpx' % size, out_dir, font_size=float(size))
     for size, pdf in pdfs.items():
         if pdf is None:
             continue
@@ -136,6 +174,7 @@ def main():
     print('pages: %s' % ', '.join('%d px: %d' % kv for kv in sorted(counts.items(), reverse=True)))
     if len(counts) == 2 and counts[24] <= counts[17]:
         fail('the 24 px PDF has %d pages, not more than the %d of the 17 px PDF' % (counts[24], counts[17]))
+    check_google_docs_fonts(out_dir)
     if failures:
         print('%d check(s) failed' % len(failures))
         sys.exit(1)

@@ -1,3 +1,4 @@
+import re
 import tempfile
 
 import pytest
@@ -18,6 +19,35 @@ class TestLooksLikeSvg:
     ])
     def test_detection(self, convert_module, name, data, expected):
         assert convert_module._looks_like_svg(name, data) is expected
+
+
+class TestFontFamilyRule:
+    """Intent: the configured font replaces the book's body text font only in
+    styles that name that font first, so Google Docs spans that repeat it stop
+    mixing fonts while other fonts stay (the fix for mixed fonts in spans).
+
+    Calibre compiles the query with the regex module, ignoring case, keeps
+    values that match from their start, and substitutes the action data for
+    the matched text; re does the same for this pattern."""
+
+    @pytest.mark.parametrize('value, changed', [
+        ('"Arial"', True),
+        ('Arial', True),
+        ("'arial'", True),
+        ('"Arial", sans-serif', True),
+        ('Arial Black', False),
+        ('"Arial Narrow", Arial', False),
+        ('Helvetica, Arial', False),
+        ('"Courier New"', False),
+    ])
+    def test_values_naming_the_book_font_first_become_the_configured_font(self, convert_module, value, changed):
+        rule = convert_module.font_family_rule('arial', 'Literata TT Text')
+        pattern = re.compile(rule['query'], re.IGNORECASE)
+
+        result = pattern.sub(rule['action_data'], value) if pattern.match(value) else value
+
+        assert rule['property'] == 'font-family'
+        assert result == ('"Literata TT Text"' if changed else value)
 
 
 class TestConversionFailureCleanup:

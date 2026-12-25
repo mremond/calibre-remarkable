@@ -21,6 +21,21 @@ page-count check.
     curl -o pg35.txt https://www.gutenberg.org/cache/epub/35/pg35.txt
     python3 tests/fixtures/build_fixture.py pg35.txt tests/fixtures/time-machine-excerpt.epub
 
+## google-docs-excerpt.epub
+
+Input for the font check of `tests/calibre/check_conversion.py`. It holds the
+first chapter of *The Time Machine* (same text and license as above, with
+`_italic_` words in italics) marked up and styled as a Google Docs EPUB export:
+every run of text is a span, and the spans of most paragraphs and of the
+heading set the body font again. Arial and Courier New, the fonts of such an
+export, are replaced by Liberation Sans and Liberation Mono, which calibre
+bundles, so the check renders the same on every computer. A last paragraph has
+one link in Liberation Mono, as a writer who formats it as code gets.
+
+`build_fixture.py` rebuilds it from the same Gutenberg plain-text file:
+
+    python3 tests/fixtures/build_fixture.py --google-docs pg35.txt tests/fixtures/google-docs-excerpt.epub
+
 ## rmapi/
 
 Texts printed by rmapi v0.0.35 (ddvk) in a real run against a local

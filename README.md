@@ -263,6 +263,7 @@ When sending EPUB files, the plugin converts them to PDF optimized for reMarkabl
 - **Typography**: Configurable font family, size, and line height
 - **Margins**: Configurable for comfortable reading
 - **Full-bleed cover**: The cover image is extracted and added as the first page without margins, scaled to fit the page width and top-aligned. Any padding at the bottom uses the dominant color from the cover's edge for a seamless appearance.
+- **One font for body text**: When a font family is set, it replaces the font the book uses for most of its text wherever the book's styles name that font, so text in styled spans, as in Google Docs exports, no longer switches between the book's font and yours. Text the book sets in other fonts, such as monospace code, keeps them. Headings set in the book's body text font use your font too.
 - **White pages for dark-mode books**: When a book's styles give its pages a dark background (light text on black), its text and background colors are dropped, so the PDF has black text on white pages like other books. Books with light pages keep their colors.
 
 <p align="center">
