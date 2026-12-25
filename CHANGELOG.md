@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the app restarts), and a failed conversion removes its temporary
   folder.
 - Errors that were swallowed silently now appear in calibre's debug log.
+- **One font for body text**: books that set their font again on every span,
+  such as Google Docs exports, no longer switch between the book's font and
+  the configured one within a page or paragraph. The configured font now
+  replaces the book's body text font wherever its styles name it; other
+  fonts, such as monospace for code, stay.
 
 ## [1.1.1] - 2026-12-24
 

@@ -1,6 +1,6 @@
 name: Calibre watch
 
-# Converts a small book with the plugin's conversion on the newest calibre and on the
+# Converts two small books with the plugin's conversion on the newest calibre and on the
 # oldest one the plugin declares, so a calibre release that changes the PDF
 # output (as calibre 9.20 did with font sizes) fails here within a week.
 
@@ -106,7 +106,7 @@ jobs:
           calibre-customize -a remarkable_sync-*.zip
           calibre-customize -l | grep -F 'reMarkable Sync'
 
-      - name: Convert the fixture and check the PDFs
+      - name: Convert the fixtures and check the PDFs
         run: calibre-debug tests/calibre/check_conversion.py -- "$RUNNER_TEMP/pdfs"
 
       - name: Keep the PDFs

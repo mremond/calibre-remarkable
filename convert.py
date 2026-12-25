@@ -8,10 +8,12 @@ runs in its own process and not in the GUI's Qt event loop. Calibre and Qt are
 imported inside the functions, so this module also loads in the unit tests.
 """
 
+import json
 import os
 import re
 import tempfile
 import traceback
+from collections import Counter
 
 from calibre_plugins.remarkable_sync.util import remove_dir
 
@@ -64,9 +66,11 @@ def convert_epub_to_pdf(epub_path, title, settings):
         HIGH = OptionRecommendation.HIGH
 
         # Elements the body text rule below does not select, such as headings,
-        # sup, sub, small and drop-cap spans, keep the publisher's size and
-        # family. Never set them to `revert`: calibre 9.20 and later read it as
-        # the parent's size, which shrinks headings and drop caps to body text.
+        # sup, sub, small and drop-cap spans, keep the publisher's size, and
+        # their family unless it is the book's body text font (see
+        # transform_css_rules below). Never set them to `revert`: calibre 9.20
+        # and later read it as the parent's size, which shrinks headings and
+        # drop caps to body text.
         extra_css = f'''
 html, body {{
   margin: 0;
@@ -115,6 +119,17 @@ blockquote, .quote, .epigraph, .pullquote {{
             recommendations.append(('embed_font_family', font_family, HIGH))
             recommendations.append(('pdf_serif_family', font_family, HIGH))
             recommendations.append(('embed_all_fonts', True, HIGH))
+            # Exports such as Google Docs set the body font again on every
+            # span, which the body text rule does not select, so those spans
+            # kept the book's font beside paragraphs in the configured one.
+            # Matching the font by name, not every span, keeps the fonts a
+            # book sets apart, such as monospace for code or a symbol font.
+            book_family = body_text_font_family(epub_path, log)
+            if book_family:
+                log('reMarkable Sync: using %s wherever the book sets its body '
+                    'text font, %s' % (font_family, book_family))
+                recommendations.append(('transform_css_rules', json.dumps(
+                    [font_family_rule(book_family, font_family)]), HIGH))
         else:
             recommendations.append(('embed_all_fonts', False, HIGH))
             recommendations.append(('subset_embedded_fonts', False, HIGH))
@@ -246,6 +261,78 @@ def has_dark_page_background(epub_path, log):
         log('reMarkable Sync: could not check the page background color:\n%s'
             % traceback.format_exc())
         return False
+
+
+# Text inside these elements is not counted as body text, so a book with more
+# code than prose does not get monospace as its body text font.
+_CODE_TAGS = frozenset(('pre', 'code', 'kbd', 'samp', 'tt'))
+
+
+def _first_family(value):
+    """The first family name of a font-family value from calibre's
+    resolve_styles(), lowercased and without quotes, or None."""
+    texts = _value_texts(value)
+    if not texts:
+        return None
+    return texts[0].split(',')[0].strip().strip('"\'').strip().lower() or None
+
+
+def body_text_font_family(epub_path, log):
+    """
+    The font family that the EPUB's own styles give most of its text: the
+    first name of the font-family value, lowercased and without quotes, such
+    as 'arial' for a Google Docs export. None when that family is monospace or
+    when the check fails, so the book's fonts stay as they are.
+    """
+    try:
+        from calibre.ebooks.oeb.base import XHTML, barename
+        from calibre.ebooks.oeb.polish.cascade import resolve_styles
+        from calibre.ebooks.oeb.polish.container import get_container
+
+        container = get_container(epub_path)
+        characters = Counter()
+        for name, _ in container.spine_names:
+            body = container.parsed(name).find(XHTML('body'))
+            if body is None:
+                continue
+            resolve_property = resolve_styles(container, name)[0]
+            elements = [body]
+            while elements:
+                elem = elements.pop()
+                if barename(elem.tag) in _CODE_TAGS:
+                    continue
+                # The tail of a child is text of this element.
+                text = (elem.text or '') + ''.join(child.tail or '' for child in elem)
+                count = len(''.join(text.split()))
+                if count:
+                    characters[_first_family(resolve_property(elem, 'font-family'))] += count
+                elements.extend(child for child in elem if isinstance(child.tag, str))
+        if not characters:
+            return None
+        family = characters.most_common(1)[0][0]
+        return None if family == 'monospace' else family
+    except Exception:
+        log('reMarkable Sync: could not find the body text font:\n%s'
+            % traceback.format_exc())
+        return None
+
+
+def font_family_rule(book_family, font_family):
+    """
+    A rule for calibre's transform_css_rules option that sets *font_family*
+    in every style whose font-family value starts with *book_family*, quoted
+    or not, in any case. A value that has it only as a fallback, or names a
+    longer family such as Arial Black, is left alone.
+    """
+    return {
+        'property': 'font-family',
+        'match_type': 'matches',
+        # Calibre matches from the start of the value, ignoring case, then
+        # replaces only the matched text, so the pattern spans the whole value.
+        'query': r'^\s*(["\']?)%s\1\s*(,.*)?$' % re.escape(book_family),
+        'action': 'change',
+        'action_data': '"%s"' % font_family,
+    }
 
 
 def _rasterize_svg_cover(svg_data, target_width):
