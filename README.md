@@ -174,9 +174,12 @@ calibre-debug tests/calibre/check_conversion.py -- /tmp/pdfs
 
 Available settings:
 
+- **Destination**
+  - Send books to the reMarkable desktop app (the default) or the reMarkable Cloud (experimental)
 - **Upload Settings**
   - Default folder on reMarkable (with pinned folders marked 📌)
   - Device type (reMarkable 2, Paper Pro, Paper Pro Move) — controls the PDF page size
+- **Document Naming**
   - Document name template (optional) — see [Document Naming](#document-naming)
 - **PDF Conversion Settings**
   - Auto-convert EPUB to PDF
@@ -187,6 +190,11 @@ Available settings:
 - **Sync Settings** (optional, for syncing reading positions back to Calibre)
   - Custom-column mappings: reMarkable UUID, Progress (%), Current page, Last read
   - See [Reading Position Sync](#reading-position-sync) below
+- **reMarkable Cloud (experimental)**
+  - Install rmapi, or the path of an rmapi you installed
+  - Pairing with your reMarkable account (Pair, Dissociate)
+  - Folder for new books in the cloud
+  - See [Cloud reMarkable (experimental)](#cloud-remarkable-experimental) below
 
 <p align="center">
   <img src="images/screenshots/settings.png" alt="reMarkable Sync settings dialog" width="600">
