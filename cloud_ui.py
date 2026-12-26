@@ -69,7 +69,9 @@ class CloudSettings(QGroupBox):
         engine_buttons.addStretch()
         layout.addLayout(engine_buttons)
 
-        layout.addWidget(QLabel('Path of an rmapi you installed (optional, replaces the download):'))
+        path_label = QLabel('Path of an rmapi you installed (optional, replaces the download):')
+        path_label.setWordWrap(True)
+        layout.addWidget(path_label)
         self.rmapi_path = QLineEdit()
         self.rmapi_path.setText(prefs['rmapi_path'])
         self.rmapi_path.editingFinished.connect(self.refresh_status)
