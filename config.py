@@ -258,7 +258,9 @@ class ConfigWidget(QWidget):
         sync_group = QGroupBox('Sync Settings')
         sync_layout = QVBoxLayout()
 
-        sync_layout.addWidget(QLabel('Custom columns for reading position (create in Preferences → Add your own columns):'))
+        columns_label = QLabel('Custom columns for reading position (create in Preferences → Add your own columns):')
+        columns_label.setWordWrap(True)
+        sync_layout.addWidget(columns_label)
 
         col_uuid_layout = QHBoxLayout()
         col_uuid_layout.addWidget(QLabel('reMarkable UUID:'))
@@ -304,6 +306,14 @@ class ConfigWidget(QWidget):
         self.layout.addWidget(self.cloud_settings)
 
         self.layout.addStretch()
+
+        # A combo box without a minimum contents length is never narrower than
+        # its longest item, so one long folder path or font name made every
+        # setting wider than the dialog. A combo is also never narrower than
+        # this many characters: 3 stays below the font size list's longest
+        # item ("24 px"), so no combo grows when there is room.
+        for combo in content.findChildren(QComboBox):
+            combo.setMinimumContentsLength(3)
     
     def refresh_folders(self):
         """Refresh folder list from reMarkable"""

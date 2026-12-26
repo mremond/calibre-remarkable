@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the configured one within a page or paragraph. The configured font now
   replaces the book's body text font wherever its styles name it; other
   fonts, such as monospace for code, stay.
+- **Settings fit the dialog**: a long folder path or font name in a list no
+  longer makes the settings wider than the dialog, and long labels wrap, so
+  nothing is cut off on the right and there is no horizontal scroll bar.
 
 ## [1.1.1] - 2026-12-24
 
