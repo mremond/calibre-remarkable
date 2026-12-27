@@ -381,13 +381,44 @@ def _looks_like_svg(name, data):
     return head.startswith(b'<?xml') and b'<svg' in data[:2048]
 
 
+def cover_layout(cover_size, page_size):
+    """
+    Where the cover goes on a page of *page_size* pixels, as (left, top,
+    width, height), so that the whole cover shows.
+
+    A cover whose width-to-height ratio is at least the page's spans the
+    page width and sits at the top. A narrower one, such as a 2:3 cover on
+    a 3:4 page, spans the page height and is centered.
+    """
+    cover_width, cover_height = cover_size
+    page_width, page_height = page_size
+    if cover_width * page_height >= cover_height * page_width:
+        height = max(1, min(page_height, int(cover_height * page_width / cover_width)))
+        return 0, 0, page_width, height
+    width = max(1, min(page_width, int(cover_width * page_height / cover_height)))
+    return (page_width - width) // 2, 0, width, page_height
+
+
+def _edge_color(img, edge):
+    """The average of about 20 pixels evenly spaced along the 'bottom',
+    'left' or 'right' edge of the RGB image *img*."""
+    width, height = img.size
+    if edge == 'bottom':
+        points = [(x, height - 1) for x in range(0, width, max(1, width // 20))]
+    else:
+        x = 0 if edge == 'left' else width - 1
+        points = [(x, y) for y in range(0, height, max(1, height // 20))]
+    pixels = [img.getpixel(p) for p in points]
+    return tuple(sum(p[i] for p in pixels) // len(pixels) for i in range(3))
+
+
 def make_cover_fullbleed(epub_path, pdf_path, log=None):
     """
     Add a full-bleed cover image as the first page of the PDF.
 
-    Extracts the cover from the EPUB, resizes it to fit the page dimensions
-    (top-aligned with padding at bottom if needed), and inserts it
-    as the first page of the PDF.
+    Extracts the cover from the EPUB, scales it so the whole cover fits the
+    page (see cover_layout), fills the rest of the page with the color of
+    the cover edge beside it, and inserts it as the first page of the PDF.
     """
     if log is None:
         from calibre.utils.logging import default_log as log
@@ -431,28 +462,17 @@ def make_cover_fullbleed(epub_path, pdf_path, log=None):
                 return
             cover_data = rasterized
 
-        # Pre-process image: resize to fit page width, add padding at bottom
         img = Image.open(BytesIO(cover_data))
-        img_width, img_height = img.size
+        canvas_size = (int(page_width), int(page_height))
+        left, top, width, height = cover_layout(img.size, canvas_size)
+        img_rgb = img.resize((width, height), Image.LANCZOS).convert('RGB')
 
-        # Scale to fit page width
-        scale = page_width / img_width
-        new_width = int(page_width)
-        new_height = int(img_height * scale)
-
-        img = img.resize((new_width, new_height), Image.LANCZOS)
-        img_rgb = img.convert('RGB')
-
-        # Get dominant color from bottom edge of image for padding
-        bottom_row = [img_rgb.getpixel((x, new_height - 1)) for x in range(0, new_width, max(1, new_width // 20))]
-        avg_r = sum(c[0] for c in bottom_row) // len(bottom_row)
-        avg_g = sum(c[1] for c in bottom_row) // len(bottom_row)
-        avg_b = sum(c[2] for c in bottom_row) // len(bottom_row)
-        padding_color = (avg_r, avg_g, avg_b)
-
-        # Create page-sized canvas with padding color, paste image at top
-        canvas = Image.new('RGB', (int(page_width), int(page_height)), padding_color)
-        canvas.paste(img_rgb, (0, 0))
+        if width < canvas_size[0]:
+            canvas = Image.new('RGB', canvas_size, _edge_color(img_rgb, 'left'))
+            canvas.paste(_edge_color(img_rgb, 'right'), (left + width, 0) + canvas_size)
+        else:
+            canvas = Image.new('RGB', canvas_size, _edge_color(img_rgb, 'bottom'))
+        canvas.paste(img_rgb, (left, top))
 
         # Save as JPEG
         output = BytesIO()

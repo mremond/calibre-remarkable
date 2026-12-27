@@ -21,6 +21,24 @@ class TestLooksLikeSvg:
         assert convert_module._looks_like_svg(name, data) is expected
 
 
+class TestCoverLayout:
+    """Intent: the cover page shows the whole cover, bottom edge included,
+    whatever the cover's aspect ratio and the device page size (the fix for
+    2:3 covers cut off at the bottom of the 3:4 Paper Pro page).
+
+    The page sizes are the pixels make_cover_fullbleed draws on: the MediaBox
+    of page 1, rounded down, of PDFs calibre 9.21 made with the plugin for
+    each device. The cover is the 600 x 900 one of time-machine-excerpt.epub."""
+
+    @pytest.mark.parametrize('device, page_size, expected', [
+        ('Paper Pro', (691, 923), (38, 0, 615, 923)),
+        ('reMarkable 2', (600, 799), (34, 0, 532, 799)),
+        ('Paper Pro Move', (407, 724), (0, 0, 407, 610)),
+    ])
+    def test_the_cover_fits_the_page_whole(self, convert_module, device, page_size, expected):
+        assert convert_module.cover_layout((600, 900), page_size) == expected
+
+
 class TestFontFamilyRule:
     """Intent: the configured font replaces the book's body text font only in
     styles that name that font first, so Google Docs spans that repeat it stop

@@ -13,7 +13,7 @@
 - [x] UUID-based sync matching (only syncs books sent from Calibre)
 - [x] Reading Goal plugin compatibility (0-100 scale for progress, shareable columns)
 - [x] Document naming convention: "Series-Number Title - Author"
-- [x] Full-bleed cover pages for EPUB conversion (top-aligned, dominant color padding)
+- [x] Full-bleed cover pages for EPUB conversion (whole cover, edge color padding)
 - [x] Optional, experimental cloud destination: send through the reMarkable cloud with rmapi
 
 ## TODO
