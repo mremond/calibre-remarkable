@@ -7,12 +7,14 @@ Run it with calibre's interpreter, with the plugin installed:
 It calls convert.convert_epub_to_pdf the way the plugin's worker process does,
 with the plugin's conversion settings for the Paper Pro Move page size and the
 default margins: the Time Machine fixture at 24 px and 17 px, and the Google
-Docs fixture with a configured font. It writes the PDFs to OUTPUT_DIR. Exit
-status 1 means a check failed.
+Docs fixture with a configured font. It also converts the Time Machine fixture
+for the Paper Pro page, whose 3:4 shape is wider than the 2:3 cover. It writes
+the PDFs to OUTPUT_DIR. Exit status 1 means a check failed.
 """
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
@@ -23,7 +25,7 @@ FIXTURES = os.path.join(HERE, '..', 'fixtures')
 EPUB = os.path.join(FIXTURES, 'time-machine-excerpt.epub')
 GOOGLE_DOCS_EPUB = os.path.join(FIXTURES, 'google-docs-excerpt.epub')
 sys.path.insert(0, FIXTURES)
-from build_fixture import GOOGLE_DOCS_CODE_RUN
+from build_fixture import COVER_FRAME, COVER_FRAME_COLOR, COVER_SIZE, GOOGLE_DOCS_CODE_RUN
 
 # Calibre bundles the Liberation fonts, so this font is found on every computer.
 CONFIGURED_FONT = 'Liberation Serif'
@@ -35,6 +37,11 @@ TOLERANCE_PT = 1.0
 HEADING_RATIO = 1.4  # headings measured 30 pt against 18 pt body on calibre 9.7
 DROP_CAP_RATIO = 2.5  # drop caps measured 54 pt
 
+COVER_RENDER_DPI = 144  # 2 pixels per point: the cover frame is at least 10 pixels wide
+# The cover page is a JPEG; the frame differs from the cover's blue bands by
+# more than 90 in every channel.
+COVER_COLOR_TOLERANCE = 40
+
 failures = []
 
 
@@ -43,13 +50,15 @@ def fail(message):
     print('FAIL: ' + message)
 
 
-def convert(epub, name, out_dir, **settings):
-    """Convert *epub* to OUT_DIR/name.pdf with the plugin's settings and the
-    given changes, and return the path, or None if the conversion failed."""
+def convert(epub, name, out_dir, **changes):
+    """Convert *epub* to OUT_DIR/name.pdf with the plugin's settings for the
+    Paper Pro Move and the given changes, and return the path, or None if the
+    conversion failed."""
     from calibre_plugins.remarkable_sync.config import conversion_settings
     from calibre_plugins.remarkable_sync.convert import convert_epub_to_pdf
     # The footer is left out: the checks read only the body text and the cover.
-    settings = dict(conversion_settings(), device_type='rmpp_move', footer_template='', **settings)
+    settings = dict(conversion_settings(), device_type='rmpp_move', footer_template='')
+    settings.update(changes)
     result = convert_epub_to_pdf(os.path.abspath(epub), name, settings)
     if not result['success']:
         fail('conversion of %s failed:\n%s' % (name, result['error']))
@@ -95,6 +104,38 @@ def check_cover_is_full_bleed(root, pdf):
     text = ''.join(''.join(t.itertext()) for t in first.findall('text')).strip()
     if text:
         fail('%s: page 1 has text besides the cover: %r' % (pdf, text[:60]))
+
+
+def check_whole_cover_shows(pdf):
+    """Page 1 shows the whole fixture cover, its frame on all four sides,
+    scaled to fit the page at the top and centered across it: the cover page
+    keeps the whole cover whatever its aspect ratio and the page size (the
+    intent of the fix for covers cut off at the bottom of the page)."""
+    from calibre.ebooks.metadata.pdf import get_tools
+    from calibre.utils.podofo import get_podofo
+    from PIL import Image
+    doc = get_podofo().PDFDoc()
+    doc.open(pdf)
+    left, bottom, right, top = doc.get_page_box('MediaBox', 1)
+    page_w, page_h = right - left, top - bottom
+    work = tempfile.mkdtemp(prefix='pdftoppm_')
+    subprocess.check_call([get_tools()[1], '-png', '-r', str(COVER_RENDER_DPI), '-f', '1', '-l', '1',
+                           '-singlefile', pdf, os.path.join(work, 'page1')])
+    page = Image.open(os.path.join(work, 'page1.png')).convert('RGB')
+    shutil.rmtree(work)
+    px_per_pt = page.width / page_w
+    cover_w, cover_h = COVER_SIZE
+    scale = min(page_w / cover_w, page_h / cover_h)
+    cover_left = (page_w - cover_w * scale) / 2
+    frame = sum(COVER_FRAME) / 2  # the middle of the frame, in cover pixels
+    for side, (x, y) in (('top', (cover_w / 2, frame)), ('bottom', (cover_w / 2, cover_h - frame)),
+                         ('left', (frame, cover_h / 2)), ('right', (cover_w - frame, cover_h / 2))):
+        at_x, at_y = int((cover_left + x * scale) * px_per_pt), int(y * scale * px_per_pt)
+        box = page.crop((at_x - 1, at_y - 1, at_x + 2, at_y + 2))
+        color = tuple(sum(box.getpixel((i, j))[c] for i in range(3) for j in range(3)) // 9 for c in range(3))
+        if max(abs(a - b) for a, b in zip(color, COVER_FRAME_COLOR)) > COVER_COLOR_TOLERANCE:
+            fail('%s: page 1 is %s at %d, %d px, where the cover\'s %s frame should be %s'
+                 % (pdf, color, at_x, at_y, side, COVER_FRAME_COLOR))
 
 
 def xml_scale(root, pdf):
@@ -158,6 +199,7 @@ def main():
     if pdfs[24]:
         root = pdftohtml_xml(pdfs[24])
         check_cover_is_full_bleed(root, pdfs[24])
+        check_whole_cover_shows(pdfs[24])
         sizes = font_sizes(root, xml_scale(root, pdfs[24]))
         body = sizes.most_common(1)[0][0]
         print('24 px: body text is %.1f pt; characters per size: %s' % (body, dict(sorted(sizes.items()))))
@@ -174,6 +216,10 @@ def main():
     print('pages: %s' % ', '.join('%d px: %d' % kv for kv in sorted(counts.items(), reverse=True)))
     if len(counts) == 2 and counts[24] <= counts[17]:
         fail('the 24 px PDF has %d pages, not more than the %d of the 17 px PDF' % (counts[24], counts[17]))
+    paper_pro = convert(EPUB, 'fixture-paper-pro', out_dir, device_type='rmpp')
+    if paper_pro:
+        check_cover_is_full_bleed(pdftohtml_xml(paper_pro), paper_pro)
+        check_whole_cover_shows(paper_pro)
     check_google_docs_fonts(out_dir)
     if failures:
         print('%d check(s) failed' % len(failures))

@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Settings fit the dialog**: a long folder path or font name in a list no
   longer makes the settings wider than the dialog, and long labels wrap, so
   nothing is cut off on the right and there is no horizontal scroll bar.
+- **Whole cover on the cover page**: a cover narrower than the page, such as
+  a usual 2:3 cover on the 3:4 page of the Paper Pro or the reMarkable 2, is
+  now scaled to the page height and centered, with side bands in the colors
+  of its left and right edges. Its bottom, often the author's name, was cut
+  off. A 2:3 cover on the Paper Pro Move page looks as before.
 
 ## [1.1.1] - 2026-12-24
 

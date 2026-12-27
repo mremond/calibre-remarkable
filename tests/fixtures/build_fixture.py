@@ -18,16 +18,22 @@ from html import escape
 
 CHAPTERS = [('I', 'Introduction'), ('II', 'The Machine'), ('III', 'The Time Traveller Returns')]
 
+COVER_SIZE = (600, 900)
+# The cover's light frame lies from COVER_FRAME[0] up to, not including,
+# COVER_FRAME[1] pixels in from each edge.
+COVER_FRAME = (30, 38)
+COVER_FRAME_COLOR = (235, 225, 190)
 
-def cover_png(width=600, height=900):
+
+def cover_png(width=COVER_SIZE[0], height=COVER_SIZE[1]):
     """A 24-bit PNG with a dark ground, a light frame and diagonal bands."""
     rows = []
     for y in range(height):
         row = bytearray([0])
         for x in range(width):
             edge = min(x, y, width - 1 - x, height - 1 - y)
-            if 30 <= edge < 38:
-                px = (235, 225, 190)
+            if COVER_FRAME[0] <= edge < COVER_FRAME[1]:
+                px = COVER_FRAME_COLOR
             elif (x + y) // 40 % 2:
                 px = (24, 48, 96)
             else:
