@@ -26,14 +26,14 @@ class TestCoverLayout:
     whatever the cover's aspect ratio and the device page size (the fix for
     2:3 covers cut off at the bottom of the 3:4 Paper Pro page).
 
-    The page sizes are the pixels make_cover_fullbleed draws on: the MediaBox
-    of page 1, rounded down, of PDFs calibre 9.21 made with the plugin for
-    each device. The cover is the 600 x 900 one of time-machine-excerpt.epub."""
+    The page sizes are the pixels make_cover_fullbleed draws on: the screen
+    of each device. The cover is the 600 x 900 one of
+    time-machine-excerpt.epub."""
 
     @pytest.mark.parametrize('device, page_size, expected', [
-        ('Paper Pro', (691, 923), (38, 0, 615, 923)),
-        ('reMarkable 2', (600, 799), (34, 0, 532, 799)),
-        ('Paper Pro Move', (407, 724), (0, 0, 407, 610)),
+        ('Paper Pro', (1620, 2160), (90, 0, 1440, 2160)),
+        ('reMarkable 2', (1404, 1872), (78, 0, 1248, 1872)),
+        ('Paper Pro Move', (954, 1696), (0, 0, 954, 1431)),
     ])
     def test_the_cover_fits_the_page_whole(self, convert_module, device, page_size, expected):
         assert convert_module.cover_layout((600, 900), page_size) == expected

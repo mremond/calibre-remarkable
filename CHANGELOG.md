@@ -66,6 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now scaled to the page height and centered, with side bands in the colors
   of its left and right edges. Its bottom, often the author's name, was cut
   off. A 2:3 cover on the Paper Pro Move page looks as before.
+- **Sharper cover page**: the cover page image now has as many pixels as the
+  device screen (1620 x 2160 on the Paper Pro, 954 x 1696 on the Paper Pro
+  Move, 1404 x 1872 on the reMarkable 2). It had one pixel per PDF point,
+  691 x 923 on the Paper Pro, so the device enlarged it about 2.3 times and
+  the cover looked soft.
 
 ## [1.1.1] - 2026-12-24
 

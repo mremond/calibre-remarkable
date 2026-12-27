@@ -151,7 +151,7 @@ blockquote, .quote, .epigraph, .pullquote {{
 
         if os.path.exists(pdf_path):
             # Post-process: add full-bleed cover
-            make_cover_fullbleed(epub_path, pdf_path, log)
+            make_cover_fullbleed(epub_path, pdf_path, (page_width, page_height), log)
             return {'success': True, 'pdf_path': pdf_path, 'error': ''}
         remove_dir(output_dir)
         return {'success': False, 'pdf_path': None,
@@ -412,13 +412,19 @@ def _edge_color(img, edge):
     return tuple(sum(p[i] for p in pixels) // len(pixels) for i in range(3))
 
 
-def make_cover_fullbleed(epub_path, pdf_path, log=None):
+def make_cover_fullbleed(epub_path, pdf_path, screen_size, log=None):
     """
     Add a full-bleed cover image as the first page of the PDF.
 
     Extracts the cover from the EPUB, scales it so the whole cover fits the
     page (see cover_layout), fills the rest of the page with the color of
     the cover edge beside it, and inserts it as the first page of the PDF.
+
+    The cover page image is *screen_size* pixels, the device screen as
+    (width, height), drawn over the whole page. The page size is in points,
+    and with calibre's devicepixel unit the screen has about 2.3 pixels per
+    point, so an image of one pixel per point is enlarged and soft on the
+    device.
     """
     if log is None:
         from calibre.utils.logging import default_log as log
@@ -454,16 +460,16 @@ def make_cover_fullbleed(epub_path, pdf_path, log=None):
         # Get first page dimensions (podofo uses 1-indexed page numbers)
         _, _, page_width, page_height = doc.get_page_box('MediaBox', 1)
 
-        # PIL can't open SVG; rasterize via Qt at the page width for crisp output
+        # PIL can't open SVG; rasterize via Qt at the screen width for crisp output
         if _looks_like_svg(cover_name, cover_data):
-            rasterized = _rasterize_svg_cover(cover_data, page_width)
+            rasterized = _rasterize_svg_cover(cover_data, screen_size[0])
             if rasterized is None:
                 log('reMarkable Sync: failed to rasterize SVG cover %s; skipping cover page' % cover_name)
                 return
             cover_data = rasterized
 
         img = Image.open(BytesIO(cover_data))
-        canvas_size = (int(page_width), int(page_height))
+        canvas_size = tuple(screen_size)
         left, top, width, height = cover_layout(img.size, canvas_size)
         img_rgb = img.resize((width, height), Image.LANCZOS).convert('RGB')
 
