@@ -76,14 +76,19 @@ def page_count(pdf):
 
 
 def pdftohtml_xml(pdf):
-    """Run calibre's bundled pdftohtml -xml and return the parsed document."""
+    """Run calibre's bundled pdftohtml -xml and return the parsed document,
+    with the src of each image element made the absolute path of the image
+    file pdftohtml wrote."""
     from calibre.ebooks.pdf.pdftohtml import pdftohtml
     work = tempfile.mkdtemp(prefix='pdftohtml_')
     pdftohtml(work, pdf, False, as_xml=True)
     xml_files = [f for f in os.listdir(work) if f.endswith('.xml')]
     if not xml_files:
         raise RuntimeError('pdftohtml wrote no XML file in %s' % work)
-    return ET.parse(os.path.join(work, xml_files[0])).getroot()
+    root = ET.parse(os.path.join(work, xml_files[0])).getroot()
+    for image in root.iter('image'):
+        image.set('src', os.path.join(work, image.get('src')))
+    return root
 
 
 def check_cover_is_full_bleed(root, pdf):
@@ -104,6 +109,26 @@ def check_cover_is_full_bleed(root, pdf):
     text = ''.join(''.join(t.itertext()) for t in first.findall('text')).strip()
     if text:
         fail('%s: page 1 has text besides the cover: %r' % (pdf, text[:60]))
+
+
+def check_cover_has_screen_pixels(root, pdf, device):
+    """The image of page 1 has as many pixels as the screen of *device*, so
+    the device shows the cover pixel for pixel (the intent of drawing the
+    cover page at the device's screen resolution). pdftohtml writes a JPEG
+    image as stored in the PDF, so its file has the stored size."""
+    from calibre_plugins.remarkable_sync.config import REMARKABLE_DEVICES
+    from PIL import Image
+    images = root.find('page').findall('image')
+    if not images:
+        return  # check_cover_is_full_bleed reports the missing cover
+    biggest = max(images, key=lambda i: float(i.get('width')) * float(i.get('height')))
+    with Image.open(biggest.get('src')) as image:
+        size = image.size
+    screen = tuple(REMARKABLE_DEVICES[device][1:3])
+    print('%s: page 1 image is %d x %d px' % (pdf, size[0], size[1]))
+    if size != screen:
+        fail('%s: the page 1 image is %d x %d px, not the %d x %d px of the %s screen'
+             % ((pdf,) + size + screen + (REMARKABLE_DEVICES[device][0],)))
 
 
 def check_whole_cover_shows(pdf):
@@ -199,6 +224,7 @@ def main():
     if pdfs[24]:
         root = pdftohtml_xml(pdfs[24])
         check_cover_is_full_bleed(root, pdfs[24])
+        check_cover_has_screen_pixels(root, pdfs[24], 'rmpp_move')
         check_whole_cover_shows(pdfs[24])
         sizes = font_sizes(root, xml_scale(root, pdfs[24]))
         body = sizes.most_common(1)[0][0]
@@ -218,7 +244,9 @@ def main():
         fail('the 24 px PDF has %d pages, not more than the %d of the 17 px PDF' % (counts[24], counts[17]))
     paper_pro = convert(EPUB, 'fixture-paper-pro', out_dir, device_type='rmpp')
     if paper_pro:
-        check_cover_is_full_bleed(pdftohtml_xml(paper_pro), paper_pro)
+        root = pdftohtml_xml(paper_pro)
+        check_cover_is_full_bleed(root, paper_pro)
+        check_cover_has_screen_pixels(root, paper_pro, 'rmpp')
         check_whole_cover_shows(paper_pro)
     check_google_docs_fonts(out_dir)
     if failures:

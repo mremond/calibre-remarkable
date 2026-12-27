@@ -159,9 +159,10 @@ A separate workflow, *Calibre watch*, installs calibre on Linux every week (and
 on pull requests that touch `convert.py`, `util.py` or `config.py`) and converts
 `tests/fixtures/time-machine-excerpt.epub` with the plugin, on the newest
 calibre and on the oldest one the plugin declares. It checks that the cover
-page shows the whole cover on the Paper Pro Move and Paper Pro pages, the
-18 pt body text at 24 px and the page counts at 24 px and 17 px. To run the
-same check by hand with calibre installed:
+page shows the whole cover on the Paper Pro Move and Paper Pro pages in an
+image of the device's screen size, the 18 pt body text at 24 px and the page
+counts at 24 px and 17 px. To run the same check by hand with calibre
+installed:
 
 ```bash
 python3 scripts/build_zip.py
@@ -271,7 +272,7 @@ When sending EPUB files, the plugin converts them to PDF optimized for reMarkabl
 - **Page size**: Matched to your device (reMarkable 2, Paper Pro, or Paper Pro Move)
 - **Typography**: Configurable font family, size, and line height
 - **Margins**: Configurable for comfortable reading
-- **Full-bleed cover**: The cover image is extracted and added as the first page without margins, scaled so the whole cover shows. A cover whose shape is wider than the page's spans the page width and is top-aligned; a narrower one, such as a 2:3 cover on the 3:4 page of the Paper Pro or reMarkable 2, spans the page height and is centered. The rest of the page takes the average color of the cover edge beside it for a seamless appearance.
+- **Full-bleed cover**: The cover image is extracted and added as the first page without margins, scaled so the whole cover shows. A cover whose shape is wider than the page's spans the page width and is top-aligned; a narrower one, such as a 2:3 cover on the 3:4 page of the Paper Pro or reMarkable 2, spans the page height and is centered. The rest of the page takes the average color of the cover edge beside it for a seamless appearance. The cover page image has as many pixels as the device screen (1620 x 2160 on the Paper Pro), so the device shows it without enlarging it.
 - **One font for body text**: When a font family is set, it replaces the font the book uses for most of its text wherever the book's styles name that font, so text in styled spans, as in Google Docs exports, no longer switches between the book's font and yours. Text the book sets in other fonts, such as monospace code, keeps them. Headings set in the book's body text font use your font too.
 - **White pages for dark-mode books**: When a book's styles give its pages a dark background (light text on black), its text and background colors are dropped, so the PDF has black text on white pages like other books. Books with light pages keep their colors.
 
